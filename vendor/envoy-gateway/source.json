@@ -1,0 +1,39 @@
+{
+  "source": "oci://docker.io/envoyproxy/gateway-helm",
+  "version": "1.10.0",
+  "packageDigest": "sha256:62fe8cca72a8770bb33900dd5c0990011ab98f2d6f4420c449ce44b1ca4eebe6",
+  "files": [
+    {
+      "file": "gateway.envoyproxy.io_backends.yaml",
+      "sha256": "5f288ec3b18b4335af719531a874d9e608a023a780b431e34358f4d1a2e6e348"
+    },
+    {
+      "file": "gateway.envoyproxy.io_backendtrafficpolicies.yaml",
+      "sha256": "d6f3aec0844dd3d88e6a28a8a94f57941bef2e56566d806295260fe2b1c1a789"
+    },
+    {
+      "file": "gateway.envoyproxy.io_clienttrafficpolicies.yaml",
+      "sha256": "a990b7cd9f2d3aaa9f47a5d3f09083bd338b089562f9a293365fa97016faaad0"
+    },
+    {
+      "file": "gateway.envoyproxy.io_envoyextensionpolicies.yaml",
+      "sha256": "b2fe776c60a4a9e66787c7f71fd21ca373b767623ba48ebc88f868ca43b33d52"
+    },
+    {
+      "file": "gateway.envoyproxy.io_envoypatchpolicies.yaml",
+      "sha256": "8e9110c32b414ea5c43a85e272dc2dee8917ed0bfa36a9a2b72fde1f3fba6083"
+    },
+    {
+      "file": "gateway.envoyproxy.io_envoyproxies.yaml",
+      "sha256": "b3b9f2b9449caa418f137c0ad2ddfacf9b6c16964ef0313f0ee013adf6ec5444"
+    },
+    {
+      "file": "gateway.envoyproxy.io_httproutefilters.yaml",
+      "sha256": "949e2480ce971f2caee28477e06a0ca86e7aaa52f9aa2a4b8be05beffd1e4421"
+    },
+    {
+      "file": "gateway.envoyproxy.io_securitypolicies.yaml",
+      "sha256": "c815884e39ffc2786bac525ffda23430c24513fd399591bf42d72f79c729f799"
+    }
+  ]
+}

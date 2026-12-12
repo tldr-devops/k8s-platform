@@ -1,0 +1,1558 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$comment": "Exact model schema subset from Authentik 2026.8.5; source https://raw.githubusercontent.com/goauthentik/authentik/4ec0d19b98da3c329781894cd550da95d3033954/blueprints/schema.json ; full upstream SHA256 b59476bcbaf92dc1a5bd31d98936d44348bc2b048deae7e891227597c74e97e8",
+  "title": "authentik 2026.8.5 Blueprint schema",
+  "type": "object",
+  "required": [
+    "version",
+    "entries"
+  ],
+  "properties": {
+    "version": {
+      "$id": "#/properties/version",
+      "type": "integer",
+      "title": "Blueprint version",
+      "default": 1
+    },
+    "metadata": {
+      "$id": "#/properties/metadata",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_core.application"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_core.application_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_core.application"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_core.application"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_core.group"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_core.group_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_core.group"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_core.group"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_flows.flow"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_flows.flow_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_flows.flow"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_flows.flow"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_flows.flowstagebinding"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_flows.flowstagebinding_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_flows.flowstagebinding"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_flows.flowstagebinding"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_policies.policybinding"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_policies.policybinding_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_policies.policybinding"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_policies.policybinding"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_providers_oauth2.oauth2provider"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.oauth2provider_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.oauth2provider"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.oauth2provider"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_providers_oauth2.scopemapping"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.scopemapping_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.scopemapping"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_providers_oauth2.scopemapping"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_stages_authenticator_totp.authenticatortotpstage"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_totp.authenticatortotpstage_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_totp.authenticatortotpstage"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_totp.authenticatortotpstage"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_validate.authenticatorvalidatestage_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_validate.authenticatorvalidatestage"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_validate.authenticatorvalidatestage"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_stages_authenticator_webauthn.authenticatorwebauthnstage"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_webauthn.authenticatorwebauthnstage_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_webauthn.authenticatorwebauthnstage"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_stages_authenticator_webauthn.authenticatorwebauthnstage"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "model",
+              "identifiers"
+            ],
+            "properties": {
+              "model": {
+                "const": "authentik_stages_consent.consentstage"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "absent",
+                  "created",
+                  "must_created",
+                  "present"
+                ],
+                "default": "present"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                }
+              },
+              "permissions": {
+                "$ref": "#/definitions/model_authentik_stages_consent.consentstage_permissions"
+              },
+              "attrs": {
+                "$ref": "#/definitions/model_authentik_stages_consent.consentstage"
+              },
+              "identifiers": {
+                "$ref": "#/definitions/model_authentik_stages_consent.consentstage"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "model_authentik_providers_oauth2.oauth2provider": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "authentication_flow": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Authentication flow",
+          "description": "Flow used for authentication when the associated application is accessed by an un-authenticated user."
+        },
+        "authorization_flow": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Authorization flow",
+          "description": "Flow used when authorizing this provider."
+        },
+        "invalidation_flow": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Invalidation flow",
+          "description": "Flow used ending the session from a provider."
+        },
+        "property_mappings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": "Property mappings"
+        },
+        "client_type": {
+          "type": "string",
+          "enum": [
+            "confidential",
+            "public"
+          ],
+          "title": "Client Type",
+          "description": "Confidential clients are capable of maintaining the confidentiality of their credentials. Public clients are incapable"
+        },
+        "grant_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "authorization_code",
+              "implicit",
+              "hybrid",
+              "refresh_token",
+              "client_credentials",
+              "password",
+              "urn:ietf:params:oauth:grant-type:device_code",
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ],
+            "title": "Grant types"
+          },
+          "title": "Grant types"
+        },
+        "client_id": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Client ID"
+        },
+        "client_secret": {
+          "type": "string",
+          "maxLength": 255,
+          "title": "Client Secret"
+        },
+        "access_code_validity": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Access code validity",
+          "description": "Access codes not valid on or after current time + this value (Format: hours=1;minutes=2;seconds=3)."
+        },
+        "access_token_validity": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Access token validity",
+          "description": "Tokens not valid on or after current time + this value (Format: hours=1;minutes=2;seconds=3)."
+        },
+        "refresh_token_validity": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Refresh token validity",
+          "description": "Tokens not valid on or after current time + this value (Format: hours=1;minutes=2;seconds=3)."
+        },
+        "refresh_token_threshold": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Refresh token threshold",
+          "description": "When refreshing a token, if the refresh token is valid for less than this duration, it will be renewed. When set to seconds=0, token will always be renewed. (Format: hours=1;minutes=2;seconds=3)."
+        },
+        "include_claims_in_id_token": {
+          "type": "boolean",
+          "title": "Include claims in id_token",
+          "description": "Include User claims from scopes in the id_token, for applications that don't access the userinfo endpoint."
+        },
+        "signing_key": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Signing Key",
+          "description": "Key used to sign the tokens."
+        },
+        "encryption_key": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Encryption Key",
+          "description": "Key used to encrypt the tokens. When set, tokens will be encrypted and returned as JWEs."
+        },
+        "redirect_uris": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "matching_mode": {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "regex"
+                ],
+                "title": "Matching mode"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Url"
+              },
+              "redirect_uri_type": {
+                "type": "string",
+                "enum": [
+                  "authorization",
+                  "logout"
+                ],
+                "title": "Redirect uri type"
+              }
+            },
+            "required": [
+              "matching_mode",
+              "url"
+            ]
+          },
+          "title": "Redirect uris"
+        },
+        "logout_uri": {
+          "type": "string",
+          "title": "Logout URI"
+        },
+        "logout_method": {
+          "type": "string",
+          "enum": [
+            "backchannel",
+            "frontchannel"
+          ],
+          "title": "Logout Method",
+          "description": "Backchannel logs out with server to server calls. Frontchannel uses iframes in your browser"
+        },
+        "sub_mode": {
+          "type": "string",
+          "enum": [
+            "hashed_user_id",
+            "user_id",
+            "user_uuid",
+            "user_username",
+            "user_email",
+            "user_upn"
+          ],
+          "title": "Sub mode",
+          "description": "Configure what data should be used as unique User Identifier. For most cases, the default should be fine."
+        },
+        "issuer_mode": {
+          "type": "string",
+          "enum": [
+            "global",
+            "per_provider"
+          ],
+          "title": "Issuer mode",
+          "description": "Configure how the issuer field of the ID Token should be filled."
+        },
+        "jwt_federation_sources": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "title": "Any JWT signed by the JWK of the selected source can be used to authenticate."
+          },
+          "title": "Any JWT signed by the JWK of the selected source can be used to authenticate."
+        },
+        "jwt_federation_providers": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Jwt federation providers"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_stages_authenticator_validate.authenticatorvalidatestage_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_authenticatorvalidatestage",
+              "change_authenticatorvalidatestage",
+              "delete_authenticatorvalidatestage",
+              "view_authenticatorvalidatestage"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_stages_authenticator_totp.authenticatortotpstage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "configure_flow": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Configure flow",
+          "description": "Flow used by an authenticated user to configure this Stage. If empty, user will not be able to configure this stage."
+        },
+        "friendly_name": {
+          "type": "string",
+          "title": "Friendly name"
+        },
+        "digits": {
+          "type": "string",
+          "enum": [
+            "6",
+            "8"
+          ],
+          "title": "Digits"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_providers_oauth2.scopemapping_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_scopemapping",
+              "change_scopemapping",
+              "delete_scopemapping",
+              "view_scopemapping"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_providers_oauth2.oauth2provider_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_oauth2provider",
+              "change_oauth2provider",
+              "delete_oauth2provider",
+              "view_oauth2provider"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_stages_authenticator_webauthn.authenticatorwebauthnstage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "configure_flow": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Configure flow",
+          "description": "Flow used by an authenticated user to configure this Stage. If empty, user will not be able to configure this stage."
+        },
+        "friendly_name": {
+          "type": "string",
+          "title": "Friendly name"
+        },
+        "user_verification": {
+          "type": "string",
+          "enum": [
+            "required",
+            "preferred",
+            "discouraged"
+          ],
+          "title": "User verification"
+        },
+        "authenticator_attachment": {
+          "type": [
+            "null",
+            "string"
+          ],
+          "enum": [
+            null,
+            "platform",
+            "cross-platform"
+          ],
+          "title": "Authenticator attachment"
+        },
+        "resident_key_requirement": {
+          "type": "string",
+          "enum": [
+            "discouraged",
+            "preferred",
+            "required"
+          ],
+          "title": "Resident key requirement"
+        },
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "security-key",
+              "client-device",
+              "hybrid"
+            ],
+            "title": "Hints"
+          },
+          "title": "Hints"
+        },
+        "device_type_restrictions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": "Device type restrictions"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "title": "Max attempts"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_core.application": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name",
+          "description": "Application's display Name."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Slug",
+          "description": "Internal application name, used in URLs."
+        },
+        "provider": {
+          "type": "integer",
+          "title": "Provider"
+        },
+        "backchannel_providers": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Backchannel providers"
+        },
+        "open_in_new_tab": {
+          "type": "boolean",
+          "title": "Open in new tab",
+          "description": "Open launch URL in a new browser tab or window."
+        },
+        "meta_launch_url": {
+          "type": "string",
+          "title": "Meta launch url"
+        },
+        "meta_icon": {
+          "type": "string",
+          "title": "Meta icon"
+        },
+        "meta_description": {
+          "type": "string",
+          "title": "Meta description"
+        },
+        "meta_publisher": {
+          "type": "string",
+          "title": "Meta publisher"
+        },
+        "policy_engine_mode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Policy engine mode"
+        },
+        "group": {
+          "type": "string",
+          "title": "Group"
+        },
+        "meta_hide": {
+          "type": "boolean",
+          "title": "Meta hide",
+          "description": "Hide this application from the user's My applications page."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Icon"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_policies.policybinding": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Policy"
+        },
+        "group": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Group"
+        },
+        "user": {
+          "type": "integer",
+          "title": "User"
+        },
+        "target": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Target"
+        },
+        "negate": {
+          "type": "boolean",
+          "title": "Negate",
+          "description": "Negates the outcome of the policy. Messages are unaffected."
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "Enabled"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "title": "Order"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "title": "Timeout",
+          "description": "Timeout after which Policy execution is terminated."
+        },
+        "failure_result": {
+          "type": "boolean",
+          "title": "Failure result",
+          "description": "Result if the Policy execution fails."
+        }
+      },
+      "required": []
+    },
+    "model_authentik_stages_authenticator_totp.authenticatortotpstage_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_authenticatortotpstage",
+              "change_authenticatortotpstage",
+              "delete_authenticatortotpstage",
+              "view_authenticatortotpstage"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_stages_consent.consentstage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "always_require",
+            "permanent",
+            "expiring"
+          ],
+          "title": "Mode"
+        },
+        "consent_expire_in": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Consent expires in",
+          "description": "Offset after which consent expires. (Format: hours=1;minutes=2;seconds=3)."
+        }
+      },
+      "required": []
+    },
+    "model_authentik_core.group": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "is_superuser": {
+          "type": "boolean",
+          "title": "Is superuser",
+          "description": "Users added to this group will be superusers."
+        },
+        "parents": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": "Parents"
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Users"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": true,
+          "title": "Attributes"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": "Roles"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_core.application_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_application",
+              "change_application",
+              "delete_application",
+              "view_application"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_core.group_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_group",
+              "add_user_to_group",
+              "change_group",
+              "delete_group",
+              "disable_group_superuser",
+              "enable_group_superuser",
+              "remove_user_from_group",
+              "view_group"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_stages_authenticator_validate.authenticatorvalidatestage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "not_configured_action": {
+          "type": "string",
+          "enum": [
+            "skip",
+            "deny",
+            "configure"
+          ],
+          "title": "Not configured action"
+        },
+        "device_classes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "static",
+              "totp",
+              "webauthn",
+              "duo",
+              "sms",
+              "email"
+            ],
+            "title": "Device classes"
+          },
+          "title": "Device classes",
+          "description": "Device classes which can be used to authenticate"
+        },
+        "configuration_stages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stages used to configure Authenticator when user doesn't have any compatible devices. After this configuration Stage passes, the user is not prompted again."
+          },
+          "title": "Configuration stages",
+          "description": "Stages used to configure Authenticator when user doesn't have any compatible devices. After this configuration Stage passes, the user is not prompted again."
+        },
+        "last_auth_threshold": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Last auth threshold",
+          "description": "If any of the user's device has been used within this threshold, this stage will be skipped"
+        },
+        "webauthn_user_verification": {
+          "type": "string",
+          "enum": [
+            "required",
+            "preferred",
+            "discouraged"
+          ],
+          "title": "Webauthn user verification",
+          "description": "Enforce user verification for WebAuthn devices."
+        },
+        "webauthn_hints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "security-key",
+              "client-device",
+              "hybrid"
+            ],
+            "title": "Webauthn hints"
+          },
+          "title": "Webauthn hints"
+        },
+        "webauthn_allowed_device_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": "Webauthn allowed device types"
+        },
+        "email_otp_throttling_factor": {
+          "type": "number",
+          "title": "Email otp throttling factor"
+        },
+        "sms_otp_throttling_factor": {
+          "type": "number",
+          "title": "Sms otp throttling factor"
+        },
+        "totp_otp_throttling_factor": {
+          "type": "number",
+          "title": "Totp otp throttling factor"
+        },
+        "static_otp_throttling_factor": {
+          "type": "number",
+          "title": "Static otp throttling factor"
+        }
+      },
+      "required": []
+    },
+    "model_authentik_flows.flowstagebinding_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_flowstagebinding",
+              "change_flowstagebinding",
+              "delete_flowstagebinding",
+              "view_flowstagebinding"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_policies.policybinding_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_policybinding",
+              "change_policybinding",
+              "delete_policybinding",
+              "view_policybinding"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_flows.flow": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Slug",
+          "description": "Visible in the URL."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Title",
+          "description": "Shown as the Title in Flow pages."
+        },
+        "designation": {
+          "type": "string",
+          "enum": [
+            "authentication",
+            "authorization",
+            "invalidation",
+            "enrollment",
+            "unenrollment",
+            "recovery",
+            "stage_configuration"
+          ],
+          "title": "Designation",
+          "description": "Decides what this Flow is used for. For example, the Authentication flow is redirect to when an un-authenticated user visits authentik."
+        },
+        "background": {
+          "type": "string",
+          "title": "Background",
+          "description": "Background shown during execution"
+        },
+        "policy_engine_mode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Policy engine mode"
+        },
+        "compatibility_mode": {
+          "type": "boolean",
+          "title": "Compatibility mode",
+          "description": "Enable compatibility mode, increases compatibility with password managers on mobile devices."
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "stacked",
+            "content_left",
+            "content_right",
+            "sidebar_left",
+            "sidebar_right",
+            "sidebar_left_frame_background",
+            "sidebar_right_frame_background"
+          ],
+          "title": "Layout"
+        },
+        "denied_action": {
+          "type": "string",
+          "enum": [
+            "message_continue",
+            "message",
+            "continue"
+          ],
+          "title": "Denied action",
+          "description": "Configure what should happen when a flow denies access to a user."
+        },
+        "authentication": {
+          "type": "string",
+          "enum": [
+            "none",
+            "require_authenticated",
+            "require_unauthenticated",
+            "require_superuser",
+            "require_redirect",
+            "require_outpost",
+            "require_token"
+          ],
+          "title": "Authentication",
+          "description": "Required level of authentication and authorization to access a flow."
+        }
+      },
+      "required": []
+    },
+    "model_authentik_flows.flow_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_flow",
+              "change_flow",
+              "clear_flow_cache",
+              "delete_flow",
+              "export_flow",
+              "inspect_flow",
+              "view_flow",
+              "view_flow_cache"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_flows.flowstagebinding": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Target"
+        },
+        "stage": {
+          "type": "string",
+          "format": "uuid",
+          "title": "Stage"
+        },
+        "evaluate_on_plan": {
+          "type": "boolean",
+          "title": "Evaluate on plan",
+          "description": "Evaluate policies during the Flow planning process."
+        },
+        "re_evaluate_policies": {
+          "type": "boolean",
+          "title": "Re evaluate policies",
+          "description": "Evaluate policies when the Stage is presented to the user."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "title": "Order"
+        },
+        "policy_engine_mode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Policy engine mode"
+        },
+        "invalid_response_action": {
+          "type": "string",
+          "enum": [
+            "retry",
+            "restart",
+            "restart_with_context"
+          ],
+          "title": "Invalid response action",
+          "description": "Configure how the flow executor should handle an invalid response to a challenge. RETRY returns the error message and a similar challenge to the executor. RESTART restarts the flow from the beginning, and RESTART_WITH_CONTEXT restarts the flow while keeping the current context."
+        }
+      },
+      "required": []
+    },
+    "model_authentik_stages_authenticator_webauthn.authenticatorwebauthnstage_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_authenticatorwebauthnstage",
+              "change_authenticatorwebauthnstage",
+              "delete_authenticatorwebauthnstage",
+              "view_authenticatorwebauthnstage"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_stages_consent.consentstage_permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "add_consentstage",
+              "change_consentstage",
+              "delete_consentstage",
+              "view_consentstage"
+            ]
+          },
+          "user": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "model_authentik_providers_oauth2.scopemapping": {
+      "type": "object",
+      "properties": {
+        "managed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "title": "Managed by authentik",
+          "description": "Objects that are managed by authentik. These objects are created and updated automatically. This flag only indicates that an object can be overwritten by migrations. You can still modify the objects via the API, but expect changes to be overwritten in a later update."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name"
+        },
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Expression"
+        },
+        "scope_name": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Scope name",
+          "description": "Scope name requested by the client"
+        },
+        "description": {
+          "type": "string",
+          "title": "Description",
+          "description": "Description shown to the user when consenting. If left empty, the user won't be informed."
+        }
+      },
+      "required": []
+    }
+  }
+}

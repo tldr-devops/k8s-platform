@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: messaging
+  version: 0.1.0
+spec:
+  chartPath: charts/capabilities/messaging/v0
+  status: unpublished
+  sourceOnly: true

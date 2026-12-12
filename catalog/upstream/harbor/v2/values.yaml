@@ -1,0 +1,3 @@
+# Matches the retired registry wrapper's `harbor: {}` after opting in.
+# Supply deployment-specific upstream values separately; this is not a production configuration.
+{}

@@ -1,0 +1,14 @@
+{{- range $name, $bucket := .Values.buckets }}
+---
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $bucket.namespace | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+spec:
+  generateBucketName: {{ default $name $bucket.generateBucketName | quote }}
+  storageClassName: {{ $bucket.storageClassName | quote }}
+{{- end }}

@@ -1,0 +1,156 @@
+{{- if .Values.enabled }}
+{{- include "cloudflared.validate" . }}
+{{- $workload := include "cloudflared.workload" . | fromYaml }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "cloudflared.name" . }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cloudflared.name" . }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $workload.replicas }}
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels:
+      {{- include "cloudflared.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml (mergeOverwrite (deepCopy .Values.podLabels) (include "cloudflared.labels" . | fromYaml)) | nindent 8 }}
+      annotations:
+        {{- if eq .Values.mode "local" }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with (mergeOverwrite (deepCopy .Values.global.platform.annotations.common) .Values.podAnnotations) }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "cloudflared.name" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      {{- if $workload.userNamespaces }}
+      hostUsers: false
+      {{- end }}
+      {{- with $workload.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- with $workload.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $workload.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $workload.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $workload.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.availability.topologySpread }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: {{ $workload.topologyKey | quote }}
+          whenUnsatisfiable: {{ $workload.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "cloudflared.selector" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: cloudflared
+          image: {{ printf "%s%s" .Values.image.repository (ternary (printf "@%s" .Values.image.digest) (printf ":%s" .Values.image.tag) (ne .Values.image.digest "")) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --loglevel
+            - info
+            - --output
+            - json
+            - --metrics
+            - 0.0.0.0:2000
+            - --protocol
+            - {{ .Values.protocol }}
+            - --edge-ip-version
+            - {{ .Values.edgeIPVersion | quote }}
+            {{- if eq .Values.mode "local" }}
+            - --config
+            - /etc/cloudflared/config/config.yaml
+            - run
+            {{- else }}
+            - run
+            - --token-file
+            - /etc/cloudflared/credentials/token
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: metrics, containerPort: 2000, protocol: TCP}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /ready, port: metrics}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          # Liveness checks the process, not external connectivity.
+          # A Cloudflare outage must not create a restart loop.
+          livenessProbe:
+            tcpSocket: {port: metrics}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/cloudflared/credentials, readOnly: true}
+            {{- if eq .Values.mode "local" }}
+            - {name: config, mountPath: /etc/cloudflared/config, readOnly: true}
+            {{- end }}
+            {{- if .Values.origin.caSecretName }}
+            - {name: origin-ca, mountPath: /etc/cloudflared/ca, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: credentials
+          secret:
+            secretName: {{ .Values.tunnel.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              {{- if eq .Values.mode "local" }}
+              - {key: {{ .Values.tunnel.credentialsKey | quote }}, path: credentials.json}
+              {{- else }}
+              - {key: {{ .Values.tunnel.tokenKey | quote }}, path: token}
+              {{- end }}
+        {{- if eq .Values.mode "local" }}
+        - name: config
+          configMap:
+            name: {{ include "cloudflared.name" . }}
+        {{- end }}
+        {{- if .Values.origin.caSecretName }}
+        - name: origin-ca
+          secret:
+            secretName: {{ .Values.origin.caSecretName | quote }}
+            items:
+              - {key: {{ .Values.origin.caKey | quote }}, path: ca.crt}
+        {{- end }}
+{{- end }}

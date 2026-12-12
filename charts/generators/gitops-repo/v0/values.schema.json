@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["enabled", "repository", "org", "catalog", "clusters", "bundles"],
+  "properties": {
+    "enabled": { "type": "boolean" },
+    "repository": {
+      "type": "object",
+      "required": ["url", "revision"],
+      "properties": {
+        "url": { "type": "string" },
+        "revision": { "anyOf": [{ "const": "" }, { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }] }
+      },
+      "additionalProperties": false
+    },
+    "org": {
+      "type": "object",
+      "required": ["name", "teams"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "catalog": {
+      "type": "object",
+      "required": ["argoBootstrap"],
+      "properties": {
+        "argoBootstrap": {
+          "type": "object",
+          "required": ["enabled"],
+          "properties": { "enabled": { "type": "boolean" } },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "server", "delivery"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 52 },
+          "server": { "type": "string", "pattern": "^https://[!-~]+$" },
+          "delivery": {
+            "type": "object",
+            "required": ["controller", "namespace"],
+            "properties": {
+              "controller": { "type": "string", "enum": ["argo", "flux"] },
+              "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+              "controlPlaneServer": { "type": "string", "pattern": "^$|^https://[!-~]+$" },
+              "project": { "type": "string" },
+              "interval": { "type": "string", "pattern": "^$|^[0-9]+[smh]$" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "bundles": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+      "additionalProperties": { "$ref": "#/definitions/bundle" }
+    }
+  },
+  "definitions": {
+    "bundle": {
+      "type": "object",
+      "required": ["enabled", "release", "namespace", "source", "values"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "release": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+        "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "url", "revision", "path"],
+              "properties": {
+                "type": { "const": "git-helm" },
+                "url": { "type": "string", "minLength": 1 },
+                "revision": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+                "path": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "url", "chart", "version"],
+              "properties": {
+                "type": { "const": "helm-http" },
+                "url": { "type": "string", "minLength": 1 },
+                "chart": { "const": "platform-apps" },
+                "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "url", "digest"],
+              "properties": {
+                "type": { "const": "helm-oci" },
+                "url": { "type": "string", "minLength": 1 },
+                "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "preset": { "type": "string", "enum": ["", "minimal"] },
+            "catalog": { "type": "object", "additionalProperties": true },
+            "applications": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "object" } } }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

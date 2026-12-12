@@ -1,0 +1,27 @@
+{{- if and .Values.routing.enabled .Values.global.platform.dns.internal.enabled }}
+{{- $p := .Values.global.platform }}
+{{- $dns := $p.dns.internal }}
+{{- $zone := required "dns.internal.zone is required" $dns.zone }}
+{{- $routes := include "platform.routeCatalog" . | fromJson }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $dns.configMapName }}
+  namespace: {{ $dns.namespace }}
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+data:
+  platform.override: |
+    # Imported INSIDE the existing CoreDNS server block, before the kubernetes plugin.
+    # Exact name rewrites preserve the original answer name. No public DNS writes.
+    {{- range $name, $r := $routes }}
+    {{- if or (not (hasKey $r "enabled")) $r.enabled }}
+    {{- if not (or (eq $r.hostname $zone) (hasSuffix (printf ".%s" $zone) $r.hostname)) }}{{ fail (printf "Internal route %s is outside dns.internal.zone=%s" $r.hostname $zone) }}{{ end }}
+    {{- $exposure := default "private" $r.exposure }}
+    {{- $gw := index $p.network.gateways $exposure }}
+    {{- $target := default (printf "%s.%s.svc.%s" $gw.serviceName $gw.namespace $p.network.clusterDomain) (get $dns.targets $exposure) }}
+    rewrite continue ttl exact {{ $r.hostname }}. {{ $dns.ttl }}
+    rewrite stop name exact {{ $r.hostname }}. {{ $target }}.
+    {{- end }}
+    {{- end }}
+{{- end }}

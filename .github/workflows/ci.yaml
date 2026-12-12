@@ -1,0 +1,225 @@
+name: Catalog validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: |
+          operator_chart=$(python3 scripts/chart_paths.py rabbitmq-operator)
+          python "$operator_chart/scripts/update-upstream.py" --check
+      - run: bash scripts/ci-install-tools.sh helm coredns
+      - run: python scripts/sync-common.py --check
+      - run: python scripts/sync-catalog.py --check
+      - run: python scripts/update-gateway-crds.py --check
+      - name: Check chart version propagation (PR)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/version-charts.py --check --base "$BASE"
+      - run: bash scripts/build-charts.sh ci
+      - run: python -m unittest discover -s tests -v
+      - run: bash tests/render.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: helm-locks-and-rendered-tests
+          path: |
+            charts/*/*/v*/Chart.lock
+            build/render/
+      - id: matrix
+        run: echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("ci/matrix.json")), separators=(",", ":")))')" >> "$GITHUB_OUTPUT"
+  kubernetes:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJson(needs.validate.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - name: Create disposable cluster
+        env:
+          KIND_IMAGE: ${{ matrix.image }}
+        run: kind create cluster --name platform-ci --image "$KIND_IMAGE" --config ci/kind.yaml --wait 120s
+      - name: Build native chart dependencies
+        run: bash scripts/build-charts.sh
+      - name: Verify security admission and tenant RBAC
+        run: |
+          security_chart=$(python3 scripts/chart_paths.py security)
+          tenants_chart=$(python3 scripts/chart_paths.py tenants)
+          kubectl --context kind-platform-ci apply --server-side -f vendor/gateway-api/standard-install.yaml
+          helm template security "$security_chart" -f tests/fixtures/security-admission.yaml | kubectl --context kind-platform-ci apply -f -
+          helm template tenants "$tenants_chart" -f tests/fixtures/tenants-admission.yaml | kubectl --context kind-platform-ci apply -f -
+          kubectl config use-context kind-platform-ci
+          python tests/ci-security-admission.py --require-routes --rbac-namespace tenant-validation
+      - name: Sealed Secrets strict-scope reconciliation smoke test
+        run: bash tests/ci-sealed-secrets.sh
+      - name: Install CloudNativePG operator only
+        run: |
+          databases_chart=$(python3 scripts/chart_paths.py databases)
+          helm upgrade --install databases "$databases_chart" --kube-context kind-platform-ci -n cnpg-system --create-namespace -f tests/fixtures/databases.yaml --wait --timeout 8m
+          kubectl --context kind-platform-ci wait --for=condition=Established crd/clusters.postgresql.cnpg.io --timeout=120s
+          kubectl --context kind-platform-ci -n cnpg-system rollout status deployment/cnpg --timeout=180s
+      - name: Install PostgreSQL instance independently
+        run: |
+          postgresql_chart=$(python3 scripts/chart_paths.py postgresql)
+          helm upgrade --install ci-postgres "$postgresql_chart" --kube-context kind-platform-ci -n platform-ci-data --create-namespace -f tests/fixtures/postgresql.yaml --wait --timeout 8m
+          kubectl --context kind-platform-ci -n platform-ci-data wait --for=condition=Ready cluster/ci-postgres --timeout=600s
+      - name: Failover and repeat deployment
+        run: |
+          python scripts/ci-postgres-smoke.py --context kind-platform-ci
+          postgresql_chart=$(python3 scripts/chart_paths.py postgresql)
+          helm upgrade --install ci-postgres "$postgresql_chart" --kube-context kind-platform-ci -n platform-ci-data -f tests/fixtures/postgresql.yaml --wait --timeout 8m
+          python scripts/ci-postgres-smoke.py --context kind-platform-ci --check-only
+      - if: failure()
+        run: bash scripts/ci-diagnostics.sh kind-platform-ci
+      - if: always()
+        run: kind delete cluster --name platform-ci
+  lock-audit:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm
+      - run: bash scripts/check-locks.sh
+      - run: bash scripts/build-charts.sh build
+      - run: bash scripts/check-locks.sh
+  brokers:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - service: rabbitmq
+            operator: rabbitmqOperator.enabled=true
+            crd: rabbitmqclusters.rabbitmq.com
+            operator_source: messaging
+          - service: kafka
+            operator: features.strimzi-kafka-operator.enabled=true
+            crd: kafkas.kafka.strimzi.io
+            operator_source: messaging
+          # Direct local rabbitmq-operator chart (no messaging wrapper);
+          # shares the rabbitmq fixture and persistence check below.
+          - service: rabbitmq
+            crd: rabbitmqclusters.rabbitmq.com
+            operator_source: rabbitmq-operator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - run: bash scripts/build-charts.sh ci
+      - name: Create isolated cluster
+        run: |
+          image=$(python -c 'import json; print(json.load(open("ci/matrix.json"))["include"][1]["image"])')
+          kind create cluster --name platform-ci --image "$image" --config ci/kind.yaml --wait 120s
+      - name: Install controllers before CRs
+        env:
+          OPERATOR: ${{ matrix.operator }}
+          OPERATOR_SOURCE: ${{ matrix.operator_source }}
+          CRD: ${{ matrix.crd }}
+        run: |
+          security_chart=$(python3 scripts/chart_paths.py security)
+          messaging_chart=$(python3 scripts/chart_paths.py messaging)
+          helm upgrade --install cert-manager "$security_chart" -n cert-manager --create-namespace --set features.certManager.enabled=true --wait --timeout 8m
+          if [ "$OPERATOR_SOURCE" = "rabbitmq-operator" ]; then
+            rabbitmq_operator_chart=$(python3 scripts/chart_paths.py rabbitmq-operator)
+            helm upgrade --install rabbitmq-operator "$rabbitmq_operator_chart" -n rabbitmq-system --create-namespace --wait --timeout 8m
+            kubectl wait --for=condition=Established "crd/$CRD" --timeout=180s
+            kubectl -n rabbitmq-system rollout status deployment/rabbitmq-cluster-operator --timeout=180s
+          else
+            helm upgrade --install messaging "$messaging_chart" -n platform-ci-data --create-namespace --set "$OPERATOR" --wait --timeout 8m
+            kubectl wait --for=condition=Established "crd/$CRD" --timeout=180s
+          fi
+      - name: Install service and verify persisted data after restart
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          chart_path=$(python3 scripts/chart_paths.py "$SERVICE")
+          helm upgrade --install "ci-$SERVICE" "$chart_path" -n platform-ci-data -f "tests/fixtures/$SERVICE.yaml" --wait --timeout 10m
+          python "tests/ci-$SERVICE.py" --context kind-platform-ci
+      - if: failure()
+        run: bash scripts/ci-diagnostics.sh kind-platform-ci
+      - if: always()
+        run: kind delete cluster --name platform-ci
+  platform-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_platform_release.py -v
+      - name: Gate release notes and source line transitions
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
+            python scripts/platform-release.py --check --base "$BASE"
+          else
+            python scripts/platform-release.py --check
+          fi
+      - run: bash scripts/ci-install-tools.sh helm
+      - run: |
+          lines=$(python scripts/chart_paths.py --platform-lines)
+          while IFS= read -r line; do
+            bash tests/ci-platform-apps.sh "$line"
+          done <<< "$lines"
+  gitops-generator:
+    # Isolated render/materialize smoke for the generator chart only;
+    # no cluster, no other charts, no dependency on the validate matrix.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm
+      - run: bash tests/ci-gitops-generator.sh

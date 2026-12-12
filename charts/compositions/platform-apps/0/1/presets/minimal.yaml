@@ -1,0 +1,4 @@
+# Opt-in platform application composition. Add cluster topology and source
+# pins separately; this preset intentionally contains neither.
+enabled: true
+preset: minimal

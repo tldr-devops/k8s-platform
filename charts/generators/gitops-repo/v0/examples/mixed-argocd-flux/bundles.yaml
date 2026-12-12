@@ -1,0 +1,42 @@
+# Optional platform-apps links and catalog inputs; topology is in clusters.yaml.
+# All pins and endpoints are synthetic format examples, not deployable sources.
+bundles:
+  demo-argo:
+    enabled: true
+    release: platform-apps
+    namespace: platform-system
+    source:
+      type: git-helm
+      url: https://git.example.invalid/k8s-platform
+      revision: 89abcdef0123456789abcdef0123456789abcdef
+      path: charts/compositions/platform-apps/0/1
+    values:
+      preset: minimal
+      catalog:
+        gatewayCrdsGit:
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 0123456789abcdef0123456789abcdef01234567
+        otelCollectorHelmDaemonSet:
+          source:
+            url: https://charts.example.invalid/opentelemetry
+            version: 0.0.0-example
+  demo-flux:
+    enabled: true
+    release: platform-apps
+    namespace: platform-system
+    source:
+      type: helm-oci
+      url: oci://registry.example.invalid/k8s-platform/platform-apps
+      digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    values:
+      preset: minimal
+      catalog:
+        gatewayCrdsGit:
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 0123456789abcdef0123456789abcdef01234567
+        otelCollectorHelmDaemonSet:
+          source:
+            url: https://charts.example.invalid/opentelemetry
+            version: 0.0.0-example

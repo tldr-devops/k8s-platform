@@ -1,0 +1,17 @@
+# Synthetic repository identity, controller topology, and optional bootstrap.
+# This file is separate from the platform-apps bundle values.
+enabled: true
+repository:
+  url: https://git.example.invalid/example-org/gitops-repo
+  revision: 0123456789abcdef0123456789abcdef01234567
+catalog:
+  argoBootstrap:
+    enabled: true
+clusters:
+  - name: demo-argo
+    server: https://argo.example.invalid
+    delivery:
+      controller: argo
+      namespace: argocd
+      controlPlaneServer: https://argocd.example.invalid
+      project: demo

@@ -1,0 +1,302 @@
+global:
+  environment: production
+  platform:
+    identity:
+      enabled: true
+      # Reserved placeholder for rendering only; consumer must replace with the real base URL
+      # before any real deployment. Not a working setup.
+      baseURL: https://auth.apps.example.invalid
+      argocd:
+        # Reserved placeholder for rendering only; consumer must replace with the real Argo CD
+        # HTTPS origin before any real deployment. Not a working setup.
+        url: https://argo.apps.example.invalid
+    dns:
+      internal:
+        enabled: true
+        # Reserved placeholder for rendering only; consumer must replace with the real private DNS zone.
+        zone: example.invalid
+    backup:
+      required: true
+networking:
+  enabled: true
+  routing:
+    enabled: true
+  features:
+    cilium:
+      enabled: false
+    externalDns:
+      enabled: false
+security:
+  enabled: true
+  baseline:
+    enabled: true
+  features:
+    certManager:
+      enabled: true
+    kyverno:
+      enabled: false
+access:
+  enabled: true
+  features:
+    authentik:
+      enabled: true
+  authentik:
+    authentik:
+      existingSecret:
+        secretName: authentik-config
+    server:
+      env:
+      - name: AUTHENTIK_POSTGRESQL__HOST
+        value: authentik-db-rw
+      - name: AUTHENTIK_POSTGRESQL__PORT
+        value: '5432'
+      - name: AUTHENTIK_POSTGRESQL__NAME
+        value: authentik
+      - name: AUTHENTIK_POSTGRESQL__USER
+        value: authentik
+      - name: AUTHENTIK_POSTGRESQL__PASSWORD
+        valueFrom: &id001
+          secretKeyRef:
+            name: authentik-db-app
+            key: password
+      - name: AUTHENTIK_POSTGRESQL__SSLMODE
+        value: verify-full
+      - name: AUTHENTIK_POSTGRESQL__SSLROOTCERT
+        value: /postgres-ca/ca.crt
+      envFrom: []
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 256Mi
+      - name: media
+        emptyDir:
+          sizeLimit: 128Mi
+      - name: postgres-ca
+        secret:
+          secretName: authentik-db-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      volumeMounts:
+      - name: tmp
+        mountPath: /tmp
+      - name: media
+        mountPath: /media
+      - name: postgres-ca
+        mountPath: /postgres-ca
+        readOnly: true
+    worker:
+      env:
+      - name: AUTHENTIK_POSTGRESQL__HOST
+        value: authentik-db-rw
+      - name: AUTHENTIK_POSTGRESQL__PORT
+        value: '5432'
+      - name: AUTHENTIK_POSTGRESQL__NAME
+        value: authentik
+      - name: AUTHENTIK_POSTGRESQL__USER
+        value: authentik
+      - name: AUTHENTIK_POSTGRESQL__PASSWORD
+        valueFrom: *id001
+      - name: AUTHENTIK_POSTGRESQL__SSLMODE
+        value: verify-full
+      - name: AUTHENTIK_POSTGRESQL__SSLROOTCERT
+        value: /postgres-ca/ca.crt
+      envFrom: []
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 256Mi
+      - name: media
+        emptyDir:
+          sizeLimit: 128Mi
+      - name: postgres-ca
+        secret:
+          secretName: authentik-db-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      volumeMounts:
+      - name: tmp
+        mountPath: /tmp
+      - name: media
+        mountPath: /media
+      - name: postgres-ca
+        mountPath: /postgres-ca
+        readOnly: true
+  networkPolicy:
+    enabled: true
+    database:
+      enabled: true
+      backupHosts: []
+delivery:
+  enabled: true
+  features:
+    argoCd:
+      enabled: true
+  argoCd:
+    configs:
+      params:
+        server.insecure: true
+      cm:
+        resource.customizations.health.argoproj.io_Application: "hs = {status = \"\
+          Progressing\", message = \"Waiting for child Application\"}\nif obj.status\
+          \ ~= nil and obj.status.sync ~= nil and obj.status.health ~= nil then\n\
+          \  if obj.status.health.status == \"Degraded\" then\n    hs.status = \"\
+          Degraded\"\n  elseif obj.status.sync.status == \"Synced\" and obj.status.health.status\
+          \ == \"Healthy\" then\n    hs.status = \"Healthy\"\n  end\n  hs.message\
+          \ = obj.status.health.message or obj.status.sync.status\nend\nreturn hs\n"
+    server:
+      replicas: 2
+    repoServer:
+      replicas: 2
+    controller:
+      replicas: 1
+    applicationSet:
+      replicas: 2
+  networkPolicy:
+    enabled: true
+    gitHosts: []
+databases:
+  enabled: true
+  features:
+    cloudnativePg:
+      enabled: true
+    barmanCloud:
+      enabled: true
+  postgresql:
+    enabled: true
+    services:
+      postgresql:
+        authentik-db:
+          namespace: access
+          database: authentik
+          owner: authentik
+          backup:
+            enabled: true
+            existingObjectStore: authentik-backups
+secrets:
+  enabled: true
+  features:
+    sealedSecrets:
+      enabled: true
+autoscaling:
+  enabled: true
+  features:
+    vpa:
+      enabled: true
+  vpa:
+    recommender:
+      enabled: true
+    updater:
+      enabled: false
+    admissionController:
+      enabled: false
+  verticalPodAutoscalers:
+    authentik-server:
+      namespace: access
+      spec:
+        targetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: authentik-server
+        resourcePolicy:
+          containerPolicies:
+          - containerName: '*'
+            controlledResources:
+            - cpu
+            - memory
+            controlledValues: RequestsOnly
+    authentik-worker:
+      namespace: access
+      spec:
+        targetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: authentik-worker
+        resourcePolicy:
+          containerPolicies:
+          - containerName: '*'
+            controlledResources:
+            - cpu
+            - memory
+            controlledValues: RequestsOnly
+    argocd-server:
+      namespace: argocd
+      spec:
+        targetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: argocd-server
+        resourcePolicy:
+          containerPolicies:
+          - containerName: '*'
+            controlledResources:
+            - cpu
+            - memory
+            controlledValues: RequestsOnly
+    argocd-repo-server:
+      namespace: argocd
+      spec:
+        targetRef:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: argocd-repo-server
+        resourcePolicy:
+          containerPolicies:
+          - containerName: '*'
+            controlledResources:
+            - cpu
+            - memory
+            controlledValues: RequestsOnly
+connectivity:
+  enabled: true
+  features:
+    tailscale:
+      enabled: true
+  cloudflared:
+    enabled: false
+tenants:
+  enabled: true
+  foundation:
+    tenants: {}
+    infrastructure:
+      access:
+        podSecurity: restricted
+        gatewayPrivate: true
+        gatewayPublic: false
+      argocd:
+        podSecurity: baseline
+        gatewayPrivate: true
+        gatewayPublic: false
+      networking:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      security:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      connectivity:
+        podSecurity: privileged
+        gatewayPrivate: false
+        gatewayPublic: false
+      cnpg-system:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      secrets:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      autoscaling:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      platform-system:
+        podSecurity: baseline
+        gatewayPrivate: false
+        gatewayPublic: false
+      public-tunnels:
+        podSecurity: restricted
+        gatewayPrivate: false
+        gatewayPublic: false

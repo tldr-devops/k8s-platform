@@ -1,0 +1,142 @@
+{{- if .Values.routing.enabled }}
+{{- $routes := include "platform.routeCatalog" . | fromJson }}
+{{- $p := .Values.global.platform }}
+{{- range $name, $route := $routes }}
+{{- if or (not (hasKey $route "enabled")) $route.enabled }}
+{{- $exposure := default "private" $route.exposure }}
+{{- $gw := index $p.network.gateways $exposure }}
+{{- if not $gw.enabled }}{{ fail (printf "Route %s references a disabled gateway" $name) }}{{ end }}
+{{- if and (eq $route.auth "oidc") (not $p.tls.enabled) }}{{ fail "OIDC routes require TLS" }}{{ end }}
+{{- if and (eq $route.auth "external") (not $.Values.routing.externalAuthEnabled) }}{{ fail "ExternalAuth requires explicit routing.externalAuthEnabled and experimental Gateway CRDs" }}{{ end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  namespace: {{ $route.namespace }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+    {{ $p.labels.prefix }}/exposure: {{ $exposure }}
+    {{ $p.labels.prefix }}/auth: {{ default "oidc" $route.auth }}
+    {{- if and (eq $exposure "public") $p.dns.public.enabled }}
+    {{ $p.labels.prefix }}/dns-public: "true"
+    {{- end }}
+spec:
+  parentRefs:
+    - name: {{ $gw.name }}
+      namespace: {{ $gw.namespace }}
+      sectionName: {{ ternary "https" "http" $p.tls.enabled }}
+  hostnames: [{{ $route.hostname | quote }}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: {{ default "/" $route.path | quote }}}
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - {name: X-Content-Type-Options, value: nosniff}
+              - {name: Referrer-Policy, value: strict-origin-when-cross-origin}
+              {{- if $p.tls.enabled }}
+              - {name: Strict-Transport-Security, value: "max-age=31536000"}
+              {{- end }}
+              {{- range $header, $value := $route.responseHeaders }}
+              - {name: {{ $header | quote }}, value: {{ $value | quote }}}
+              {{- end }}
+        {{- if eq $route.auth "external" }}
+        - type: ExternalAuth
+          externalAuth:
+            protocol: HTTP
+            backendRef:
+              name: {{ required "externalAuth.serviceName is required (same namespace)" $route.externalAuth.serviceName }}
+              port: {{ default 9000 $route.externalAuth.port }}
+            http:
+              path: {{ default "/outpost.goauthentik.io/auth/envoy" $route.externalAuth.pathPrefix | quote }}
+              allowedResponseHeaders: [X-authentik-username, X-authentik-email, X-authentik-groups]
+        {{- end }}
+      backendRefs:
+        - name: {{ $route.service.name }}
+          port: {{ $route.service.port }}
+{{- if and $p.tls.enabled $gw.httpEnabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-https
+  namespace: {{ $route.namespace }}
+spec:
+  parentRefs:
+    - name: {{ $gw.name }}
+      namespace: {{ $gw.namespace }}
+      sectionName: http
+  hostnames: [{{ $route.hostname | quote }}]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 301}
+{{- end }}
+{{- if and $.Values.routing.ciliumBackendPolicies (eq $gw.driver "cilium") $route.podSelector }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-gateway
+  namespace: {{ $route.namespace }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- toYaml $route.podSelector | nindent 6 }}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: {{ default $route.service.port $route.service.targetPort | quote }}, protocol: TCP}]
+{{- end }}
+{{- if and (eq $gw.driver "envoyGateway") $route.podSelector }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-gateway
+  namespace: {{ $route.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $route.podSelector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $gw.namespace | quote }}}
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ $gw.name | quote }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ $gw.namespace | quote }}
+      ports: [{port: {{ default $route.service.port $route.service.targetPort }}, protocol: TCP}]
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and $p.tls.enabled (eq $p.tls.mode "certManager") }}
+{{- range $exposure, $gw := $p.network.gateways }}
+{{- if $gw.enabled }}
+{{- $hosts := list }}
+{{- range $name, $r := $routes }}
+{{- if and (or (not (hasKey $r "enabled")) $r.enabled) (eq $exposure (default "private" $r.exposure)) }}{{ $hosts = append $hosts $r.hostname }}{{ end }}
+{{- end }}
+{{- if $hosts }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $gw.name }}-gateway
+  namespace: {{ $gw.namespace }}
+spec:
+  secretName: {{ index $p.tls (printf "%sSecretName" $exposure) }}
+  dnsNames: {{ toJson (uniq $hosts) }}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef:
+    name: {{ required "tls.issuerRef.name is required for certManager mode" $p.tls.issuerRef.name }}
+    kind: {{ $p.tls.issuerRef.kind }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

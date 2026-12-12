@@ -1,0 +1,23 @@
+# Optional chart link and platform-apps inputs; chart source and inner app
+# sources each carry their own immutable pin. Values are synthetic only.
+bundles:
+  demo-argo:
+    enabled: true
+    release: platform-apps
+    namespace: platform-system
+    source:
+      type: git-helm
+      url: https://git.example.invalid/k8s-platform
+      revision: 89abcdef0123456789abcdef0123456789abcdef
+      path: charts/compositions/platform-apps/0/1
+    values:
+      preset: minimal
+      catalog:
+        gatewayCrdsGit:
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 0123456789abcdef0123456789abcdef01234567
+        otelCollectorHelmDaemonSet:
+          source:
+            url: https://charts.example.invalid/opentelemetry
+            version: 0.0.0-example

@@ -1,0 +1,109 @@
+{{- if and .Values.features.authentik.enabled .Values.global.platform.identity.enabled .Values.networkPolicy.enabled -}}
+{{- $np := .Values.networkPolicy -}}
+{{- if ne .Values.global.platform.network.gateways.private.driver "cilium" }}{{ fail "Auth foundation network profile requires Cilium Gateway; supply controller-specific policies for other gateways" }}{{ end -}}
+{{- $ns := default .Release.Namespace .Values.authentik.namespaceOverride -}}
+{{- $dns := dict "k8s:io.kubernetes.pod.namespace" $np.dnsNamespace -}}
+{{- range $k, $v := $np.dnsPodSelector }}{{- $_ := set $dns (printf "k8s:%s" $k) $v -}}{{- end -}}
+{{- $auth := dict "k8s:io.kubernetes.pod.namespace" $ns "k8s:app.kubernetes.io/name" "authentik" "k8s:app.kubernetes.io/instance" .Release.Name -}}
+{{- $db := dict "k8s:io.kubernetes.pod.namespace" $np.database.namespace "k8s:cnpg.io/cluster" $np.database.clusterName -}}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ printf "%s-authentik-foundation" .Release.Name | quote }}
+  namespace: {{ $ns | quote }}
+spec:
+  endpointSelector:
+    matchLabels: {{ toJson $auth }}
+  ingress: {{ if not $np.extraIngress }}[]{{ end }}
+    {{- with $np.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - toEndpoints:
+        - matchLabels: {{ toJson $dns }}
+      toPorts:
+        - ports: [{port: '53', protocol: ANY}]
+          rules:
+            dns: [{matchPattern: '*'}]
+    - toEndpoints:
+        - matchLabels: {{ toJson $db }}
+      toPorts:
+        - ports: [{port: '5432', protocol: TCP}]
+    {{- if $np.httpsHosts }}
+    - toFQDNs:
+        {{- range $np.httpsHosts }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{port: '443', protocol: TCP}]
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ printf "%s-authentik-ingress" .Release.Name | quote }}
+  namespace: {{ $ns | quote }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- toYaml $auth | nindent 6 }}
+      k8s:app.kubernetes.io/component: {{ .Subcharts.authentik.Values.server.name | quote }}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: '9000', protocol: TCP}]
+{{- if $np.database.enabled }}
+{{- $operator := dict "k8s:io.kubernetes.pod.namespace" $np.database.operatorNamespace -}}
+{{- range $k, $v := $np.database.operatorPodSelector }}{{- $_ := set $operator (printf "k8s:%s" $k) $v -}}{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ printf "%s-identity-database" .Release.Name | quote }}
+  namespace: {{ $np.database.namespace | quote }}
+spec:
+  endpointSelector:
+    matchLabels: {{ toJson $db }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {{ toJson $auth }}
+        - matchLabels: {{ toJson $db }}
+      toPorts:
+        - ports: [{port: '5432', protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels: {{ toJson $operator }}
+      toPorts:
+        - ports: [{port: '8000', protocol: TCP}]
+    {{- with $np.database.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - toEndpoints:
+        - matchLabels: {{ toJson $dns }}
+      toPorts:
+        - ports: [{port: '53', protocol: ANY}]
+          rules:
+            dns: [{matchPattern: '*'}]
+    - toEndpoints:
+        - matchLabels: {{ toJson $db }}
+      toPorts:
+        - ports: [{port: '5432', protocol: TCP}]
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: '443', protocol: TCP}, {port: '6443', protocol: TCP}]
+    {{- if $np.database.backupHosts }}
+    - toFQDNs:
+        {{- range $np.database.backupHosts }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{port: '443', protocol: TCP}]
+    {{- end }}
+    {{- with $np.database.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}

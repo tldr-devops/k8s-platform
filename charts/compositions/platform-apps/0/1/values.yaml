@@ -1,0 +1,34 @@
+# Passive by default. Select a preset and provide cluster topology before use.
+enabled: false
+preset: ""
+
+catalog:
+  gatewayCrdsGit:
+    enabled: false
+    name: gateway-crds
+    namespace: networking
+    release: gateway-crds
+    source:
+      type: git-helm
+      url: ""
+      revision: ""
+      path: charts/crds/gateway-crds/v1
+    values: {}
+  otelCollectorHelmDaemonSet:
+    enabled: false
+    name: otel-collector
+    namespace: observability
+    release: otel-collector
+    source:
+      type: helm
+      url: ""
+      chart: opentelemetry-collector
+      version: ""
+      repositoryType: http
+    values:
+      mode: daemonset
+
+# Named application inventories are separate from cluster topology. Keys must
+# correspond to a clusters[].name entry.
+applications: {}
+clusters: []

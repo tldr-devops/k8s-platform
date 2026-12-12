@@ -1,0 +1,49 @@
+# Merge into your k0s ClusterConfig. Tested against the v1.36.6+k0s.0 source shape.
+# Component patches are an experimental k0s feature: validate with your exact k0s binary.
+# CoreDNS remains owned by k0s; the catalog owns only platform-dns-routes ConfigMap.
+# Preserve any existing Corefile customization when adapting this sample.
+spec:
+  network:
+    coreDNS:
+      patches:
+        - target: {kind: ConfigMap, name: coredns, namespace: kube-system}
+          patch:
+            type: MergePatch
+            content: |
+              data:
+                Corefile: |
+                  .:53 {
+                    errors
+                    health
+                    ready
+                    import /etc/coredns/platform/*.override
+                    kubernetes cluster.local in-addr.arpa ip6.arpa {
+                      pods disabled
+                      ttl 30
+                      fallthrough in-addr.arpa ip6.arpa
+                    }
+                    prometheus :9153
+                    forward . /etc/resolv.conf
+                    cache 30
+                    loop
+                    reload
+                    loadbalance
+                  }
+        - target: {kind: Deployment, name: coredns, namespace: kube-system}
+          patch:
+            type: StrategicMergePatch
+            content: |
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - name: platform-dns-routes
+                        configMap:
+                          name: platform-dns-routes
+                          optional: true
+                    containers:
+                      - name: coredns
+                        volumeMounts:
+                          - name: platform-dns-routes
+                            mountPath: /etc/coredns/platform
+                            readOnly: true

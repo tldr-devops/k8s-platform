@@ -1,0 +1,45 @@
+{{- if and .Values.enabled .Values.networkPolicy.enabled }}
+{{- $settings := include "cloudflared.settings" . | fromYaml }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "cloudflared.name" . }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "cloudflared.selector" . | nindent 6 }}
+  {{- if .Values.networkPolicy.metrics.enabled }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.networkPolicy.metrics.namespace | quote }}
+            {{- toYaml .Values.networkPolicy.metrics.podSelector | nindent 12 }}
+      toPorts:
+        - ports: [{port: '2000', protocol: TCP}]
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.networkPolicy.dnsNamespace | quote }}
+            {{- toYaml .Values.networkPolicy.dnsPodSelector | nindent 12 }}
+      toPorts:
+        - ports: [{port: '53', protocol: UDP}, {port: '53', protocol: TCP}]
+          rules:
+            dns: [{matchPattern: '*'}]
+    - toFQDNs:
+        {{- range .Values.networkPolicy.edgeHostnames }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{port: '7844', protocol: TCP}, {port: '7844', protocol: UDP}]
+    - toServices:
+        - k8sService:
+            serviceName: {{ $settings.origin.serviceName | quote }}
+            namespace: {{ $settings.origin.namespace | quote }}
+      toPorts:
+        - ports: [{port: {{ .Values.networkPolicy.originTargetPort | quote }}, protocol: TCP}]
+{{- end }}

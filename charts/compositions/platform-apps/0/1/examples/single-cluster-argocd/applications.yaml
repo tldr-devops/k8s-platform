@@ -1,0 +1,26 @@
+# Synthetic source pins and app-specific values; none of these are deployable.
+catalog:
+  gatewayCrdsGit:
+    source:
+      url: https://git.example.invalid/k8s-platform
+      revision: 0123456789abcdef0123456789abcdef01234567
+  otelCollectorHelmDaemonSet:
+    source:
+      url: https://charts.example.invalid/opentelemetry
+      version: 0.0.0-example
+applications:
+  demo-argo:
+    - name: demo-web
+      namespace: demo
+      release: demo-web
+      source:
+        type: helm
+        repositoryType: http
+        url: https://charts.example.invalid
+        chart: demo-web
+        version: 0.1.0
+      values:
+        replicas: 1
+        image:
+          repository: registry.example.invalid/demo/web
+          tag: example-only

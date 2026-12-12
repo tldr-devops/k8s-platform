@@ -1,0 +1,18 @@
+{{- range $name, $cfg := .Values.schedules }}
+---
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+{{- $spec := deepCopy $cfg.spec }}
+{{- if not (hasKey $spec "template") }}{{ fail "Velero Schedule requires spec.template" }}{{ end }}
+{{- if not (hasKey $spec.template "storageLocation") }}
+{{- $_ := set $spec.template "storageLocation" $.Values.global.platform.backup.storageLocation }}
+{{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}

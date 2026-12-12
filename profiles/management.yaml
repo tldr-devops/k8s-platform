@@ -1,0 +1,25 @@
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+    kyverno:
+      enabled: true
+secrets:
+  enabled: true
+  features:
+    externalSecrets:
+      enabled: true
+    sealedSecrets:
+      enabled: true
+observability:
+  enabled: true
+  features:
+    opentelemetryOperator:
+      enabled: true
+access:
+  enabled: true
+delivery:
+  enabled: true
+backup:
+  enabled: true

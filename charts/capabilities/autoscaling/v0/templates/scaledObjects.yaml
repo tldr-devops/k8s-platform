@@ -1,0 +1,10 @@
+{{- range $name, $cfg := .Values.scaledObjects }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

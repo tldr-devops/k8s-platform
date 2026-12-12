@@ -1,0 +1,51 @@
+name: ClickStack integration
+on:
+  schedule:
+    - cron: '42 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner label; use a dedicated runner if the stack exceeds hosted-runner memory'
+        type: choice
+        options: [ubuntu-24.04, platform-large]
+        default: ubuntu-24.04
+permissions:
+  contents: read
+concurrency:
+  group: observability-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  clickstack:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - run: bash scripts/build-charts.sh ci
+      - name: Create disposable cluster
+        run: |
+          image="$(python3 -c "import json; print(json.load(open('ci/matrix.json'))['include'][-1]['image'])")"
+          kind create cluster --name platform-ci --image "$image" --config ci/kind.yaml --wait 120s
+      - name: Install ClickStack with ephemeral test credentials
+        run: python3 tests/ci-observability.py install --context kind-platform-ci
+      - name: Verify an OTLP trace reaches ClickHouse
+        run: python3 tests/ci-observability.py verify --context kind-platform-ci
+      - name: Gather failure diagnostics
+        if: failure()
+        run: bash scripts/ci-diagnostics.sh kind-platform-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: diagnostics-clickstack
+          path: build/diagnostics
+          retention-days: 5
+      - name: Delete disposable cluster
+        if: always()
+        run: kind delete cluster --name platform-ci

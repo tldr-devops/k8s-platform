@@ -1,0 +1,28 @@
+apiVersion: v2
+name: delivery
+description: Delivery controllers and native Argo CD SSO through shared Authentik identity
+type: application
+version: 3.0.0
+appVersion: "v3.6.2"
+kubeVersion: '>=1.34.0-0 <1.37.0-0'
+dependencies:
+- name: argo-rollouts
+  version: 2.43.12
+  repository: https://argoproj.github.io/argo-helm
+  condition: features.argoRollouts.enabled
+  alias: argoRollouts
+- name: argo-workflows
+  version: 2.0.18
+  repository: https://argoproj.github.io/argo-helm
+  condition: features.argoWorkflows.enabled
+  alias: argoWorkflows
+- name: argo-cd
+  alias: argoCd
+  version: 10.18.2
+  repository: https://argoproj.github.io/argo-helm
+  condition: features.argoCd.enabled
+- name: flux2
+  alias: flux
+  version: 2.20.0
+  repository: https://fluxcd-community.github.io/helm-charts
+  condition: features.flux.enabled

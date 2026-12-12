@@ -1,0 +1,164 @@
+{{- $p := .Values.global.platform }}
+{{- $prefix := $p.labels.prefix }}
+{{- range $name, $tenant := .Values.foundation.tenants }}
+{{- if has $name (list "default" "kube-system" "kube-public" "kube-node-lease") }}{{ fail "Built-in namespaces cannot be enrolled as tenants" }}{{- end }}
+{{- if hasKey $.Values.foundation.infrastructure $name }}{{ fail (printf "Namespace %s cannot be both a tenant and infrastructure" $name) }}{{- end }}
+{{- $labels := mergeOverwrite (deepCopy $p.labels.common) (deepCopy (default (dict) $tenant.labels)) }}
+{{- $_ := set $labels (printf "%s/tenant" $prefix) (default $name $tenant.tenant) }}
+{{- $_ := set $labels (printf "%s/security-profile" $prefix) "workload" }}
+{{- $_ := set $labels (printf "%s/environment" $prefix) $.Values.global.environment }}
+{{- $_ := set $labels (printf "%s/gateway-private" $prefix) (ternary "true" "false" (get $tenant "gatewayPrivate" | toString | ne "false")) }}
+{{- $_ := set $labels (printf "%s/gateway-public" $prefix) (ternary "true" "false" (default false $tenant.gatewayPublic)) }}
+{{- $userns := $p.security.userNamespaces.enabled }}
+{{- if hasKey $tenant "userNamespaces" }}{{- $userns = $tenant.userNamespaces }}{{- end }}
+{{- $_ := set $labels (printf "%s/user-namespaces" $prefix) (ternary "required" "disabled" $userns) }}
+{{- range $key, $value := dict "owner" (default $p.tenancy.owner $tenant.owner) "cost-center" (default $p.tenancy.costCenter $tenant.costCenter) "data-classification" (default $p.tenancy.dataClassification $tenant.dataClassification) }}
+{{- if $value }}{{- $_ := set $labels (printf "%s/%s" $prefix $key) $value }}{{- end }}
+{{- end }}
+{{- range $mode := list "enforce" "warn" "audit" }}
+{{- $_ := set $labels (printf "pod-security.kubernetes.io/%s" $mode) $p.security.tenantPolicy }}
+{{- $_ := set $labels (printf "pod-security.kubernetes.io/%s-version" $mode) $p.security.psaVersion }}
+{{- end }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+  annotations:
+    {{- toYaml (mergeOverwrite (deepCopy $p.annotations.common) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm")) | nindent 4 }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+  namespace: {{ $name }}
+spec:
+  hard:
+    {{- toYaml (default $.Values.foundation.defaults.quota $tenant.quota) | nindent 4 }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-limits
+  namespace: {{ $name }}
+spec:
+  limits:
+{{- if $tenant.limits }}
+    {{- toYaml $tenant.limits | nindent 4 }}
+{{- else }}
+    - type: Container
+      defaultRequest:
+        {{- toYaml $p.resources.requests | nindent 8 }}
+      default:
+        {{- toYaml $p.resources.limits | nindent 8 }}
+{{- end }}
+{{- if $tenant.groups }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+  namespace: {{ $name }}
+rules:
+  - apiGroups: ["", apps, batch, autoscaling]
+    resources: [pods, services, configmaps, deployments, replicasets, statefulsets, jobs, cronjobs, horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: ["", gateway.networking.k8s.io]
+    resources: [pods/log, events, persistentvolumeclaims, httproutes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: developers
+  namespace: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: developer
+subjects:
+  {{- range $tenant.groups }}
+  - kind: Group
+    name: {{ . | quote }}
+    apiGroup: rbac.authorization.k8s.io
+  {{- end }}
+{{- end }}
+{{- if (get $tenant "networkPolicy" | toString | ne "false") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant-default-deny
+  namespace: {{ $name }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant-dns
+  namespace: {{ $name }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.foundation.defaults.dns.namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $.Values.foundation.defaults.dns.podSelector | nindent 14 }}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+{{- if or $tenant.allowIntraNamespace $tenant.extraIngress $tenant.extraEgress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant-explicit-access
+  namespace: {{ $name }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+{{- if $tenant.allowIntraNamespace }}
+    - from:
+        - podSelector: {}
+{{- end }}
+    {{- with $tenant.extraIngress }}{{- toYaml . | nindent 4 }}{{- end }}
+  egress:
+{{- if $tenant.allowIntraNamespace }}
+    - to:
+        - podSelector: {}
+{{- end }}
+    {{- with $tenant.extraEgress }}{{- toYaml . | nindent 4 }}{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $name, $infra := .Values.foundation.infrastructure }}
+{{- $labels := mergeOverwrite (deepCopy $p.labels.common) (deepCopy (default (dict) $infra.labels)) }}
+{{- $_ := set $labels (printf "%s/security-profile" $prefix) "infrastructure" }}
+{{- $_ := set $labels (printf "%s/environment" $prefix) $.Values.global.environment }}
+{{- $_ := set $labels (printf "%s/gateway-private" $prefix) (ternary "true" "false" (default false $infra.gatewayPrivate)) }}
+{{- $_ := set $labels (printf "%s/gateway-public" $prefix) (ternary "true" "false" (default false $infra.gatewayPublic)) }}
+{{- range $mode := list "enforce" "warn" "audit" }}
+{{- $_ := set $labels (printf "pod-security.kubernetes.io/%s" $mode) (default "baseline" $infra.podSecurity) }}
+{{- $_ := set $labels (printf "pod-security.kubernetes.io/%s-version" $mode) $p.security.psaVersion }}
+{{- end }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+  annotations:
+    {{- toYaml (mergeOverwrite (deepCopy $p.annotations.common) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm")) | nindent 4 }}
+{{- end }}

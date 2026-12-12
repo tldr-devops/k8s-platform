@@ -1,0 +1,8 @@
+features:
+  valkey:
+    enabled: true
+valkey:
+  auth:
+    usersExistingSecret: valkey-users
+  sentinel:
+    existingSecret: valkey-sentinel

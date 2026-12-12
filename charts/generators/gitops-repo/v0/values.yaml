@@ -1,0 +1,21 @@
+# Passive repository structure defaults. Nothing is materialized by default.
+enabled: false
+
+# Required only for the optional Argo root Application bootstrap descriptor.
+repository:
+  url: ""
+  revision: ""
+
+org:
+  name: example-org
+  teams: []
+
+catalog:
+  argoBootstrap:
+    enabled: false
+
+# Infrastructure topology is separate from application catalog values.
+clusters: []
+
+# Optional pinned platform-apps chart links keyed by clusters[].name.
+bundles: {}

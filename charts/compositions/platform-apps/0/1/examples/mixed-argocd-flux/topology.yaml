@@ -1,0 +1,14 @@
+# Synthetic mixed-controller topology. The app preset and sources are separate.
+clusters:
+  - name: demo-argo
+    server: https://argo.example.invalid
+    delivery:
+      controller: argo
+      namespace: argocd
+      project: demo
+  - name: demo-flux
+    server: https://flux.example.invalid
+    delivery:
+      controller: flux
+      namespace: flux-system
+      interval: 10m

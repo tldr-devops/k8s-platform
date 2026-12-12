@@ -1,0 +1,236 @@
+enabled: false
+global:
+  clusterName: example
+  environment: production
+  domain: example.invalid
+  storageClass: ''
+  gatewayName: private
+  gatewayNamespace: networking
+  issuerName: ''
+  platform:
+    identity:
+      enabled: false
+      provider: authentik
+      namespace: access
+      baseURL: ''
+      issuerURL: ''
+      clientId: ''
+      argocd:
+        namespace: argocd
+        url: ''
+        clientId: argocd
+        applicationSlug: argocd
+        adminsGroup: platform-admins
+        viewersGroup: platform-viewers
+        projects:
+        - platform
+        clientSecretRef:
+          name: argocd-oidc
+          key: clientSecret
+        rootCA: ''
+    secrets:
+      storeName: ''
+      storeKind: ClusterSecretStore
+    backup:
+      retention: 30d
+      storageLocation: default
+      required: true
+    telemetry:
+      namespace: observability
+      endpoint: ''
+      apiKeySecretName: ''
+      caSecretName: ''
+      enabled: false
+      protocol: http/protobuf
+      logs: true
+      metrics: true
+      traces: true
+    registry:
+      prefix: ''
+      imagePullSecrets: []
+    scheduling:
+      nodeSelector: {}
+      tolerations: []
+      runtimeClassName: ''
+      priorityClassName: ''
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+    availability:
+      replicas: 2
+      mode: highAvailability
+      pdb:
+        enabled: true
+        maxUnavailable: 1
+    security:
+      tenantPolicy: restricted
+      psaVersion: v1.34
+      readOnlyRootFilesystem: true
+      automountServiceAccountToken: false
+      userNamespaces:
+        enabled: false
+    labels:
+      prefix: platform.example.org
+      common: {}
+    annotations:
+      common: {}
+    tenancy:
+      tenant: ''
+      owner: ''
+      costCenter: ''
+      dataClassification: internal
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+        ephemeral-storage: 64Mi
+      limits:
+        cpu: '1'
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 6
+      cpuTarget: 70
+      vpaMode: 'Off'
+    network:
+      clusterDomain: cluster.local
+      gateways:
+        private:
+          enabled: true
+          name: private
+          namespace: networking
+          className: platform-private
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: tailscale
+          serviceName: cilium-gateway-private
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+        public:
+          enabled: true
+          name: public
+          namespace: networking
+          className: platform-public
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: ''
+          serviceName: cilium-gateway-public
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+      routes: {}
+    tls:
+      enabled: true
+      mode: existingSecret
+      issuerRef:
+        name: ''
+        kind: ClusterIssuer
+      privateSecretName: gateway-private-tls
+      publicSecretName: gateway-public-tls
+    dns:
+      internal:
+        enabled: false
+        zone: ''
+        namespace: kube-system
+        configMapName: platform-dns-routes
+        ttl: 30
+        targets:
+          private: ''
+          public: ''
+      public:
+        enabled: false
+    cloud:
+      provider: generic
+      region: ''
+features:
+  clickstackOperators:
+    enabled: false
+  clickstack:
+    enabled: false
+  opentelemetryOperator:
+    enabled: false
+clickstackOperators: {}
+clickstack:
+  fullnameOverride: clickstack
+  clickstack:
+    secrets:
+      HYPERDX_API_KEY: null
+      CLICKHOUSE_PASSWORD: null
+      CLICKHOUSE_APP_PASSWORD: null
+      MONGODB_PASSWORD: null
+    config:
+      USAGE_STATS_ENABLED: 'false'
+      OPAMP_SERVER_URL: ''
+      CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT: ''
+      MONGO_URI: ''
+    deployment:
+      env:
+      - name: MONGODB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: clickstack-secret
+            key: MONGODB_PASSWORD
+      - name: MONGO_URI
+        value: mongodb://hyperdx:$(MONGODB_PASSWORD)@clickstack-mongodb-svc:27017/hyperdx?authSource=hyperdx
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+    promql:
+      enabled: false
+  mongodb:
+    spec:
+      version: 8.0.37
+      statefulSet:
+        spec:
+          volumeClaimTemplates:
+          - metadata:
+              name: data-volume
+            spec:
+              accessModes:
+              - ReadWriteOnce
+              resources:
+                requests:
+                  storage: 10Gi
+          - metadata:
+              name: logs-volume
+            spec:
+              accessModes:
+              - ReadWriteOnce
+              resources:
+                requests:
+                  storage: 2Gi
+  otel-collector:
+    extraEnvs:
+    - name: OTLP_AUTH_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: clickstack-secret
+          key: HYPERDX_API_KEY
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    ports:
+      fluentd:
+        enabled: false
+opentelemetryOperator:
+  manager:
+    createRbacPermissions: false
+  admissionWebhooks:
+    certManager:
+      enabled: true
+    autoGenerateCert:
+      enabled: false
+telemetryAgent:
+  enabled: false

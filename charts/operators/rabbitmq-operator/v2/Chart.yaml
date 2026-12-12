@@ -1,0 +1,12 @@
+apiVersion: v2
+name: rabbitmq-operator
+description: Thin Helm packaging of the official pinned RabbitMQ Cluster Operator
+  manifests
+type: application
+version: 2.0.0
+appVersion: 2.23.3
+kubeVersion: '>=1.34.0-0 <1.38.0-0'
+sources:
+- https://github.com/rabbitmq/cluster-operator
+annotations:
+  licenses: MPL-2.0

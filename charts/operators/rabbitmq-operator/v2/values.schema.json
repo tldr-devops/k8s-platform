@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "clusterName": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "gatewayName": {
+          "type": "string"
+        },
+        "gatewayNamespace": {
+          "type": "string"
+        },
+        "issuerName": {
+          "type": "string"
+        }
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  }
+}

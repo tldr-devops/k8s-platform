@@ -1,0 +1,115 @@
+{{- range $name, $input := .Values.services.postgresql }}
+{{- $cfg := mergeOverwrite (deepCopy $.Values.defaults.postgresql) $input }}
+{{- $production := include "platform.production" $ }}
+{{- if and $production (ne $.Values.global.platform.availability.mode "singleNode") (lt (int $cfg.instances) 3) }}
+{{- fail (printf "PostgreSQL %s: production requires at least 3 instances" $name) }}
+{{- end }}
+{{- if and $production $.Values.global.platform.backup.required (not $cfg.backup.enabled) }}
+{{- fail (printf "PostgreSQL %s: production requires backup.enabled and an ObjectStore configuration" $name) }}
+{{- end }}
+{{- if ge (int $cfg.synchronousReplicas) (int $cfg.instances) }}
+{{- fail (printf "PostgreSQL %s: synchronousReplicas must be smaller than instances (use 0 for a single instance)" $name) }}
+{{- end }}
+{{- $storeName := default (printf "%s-backups" $name) $cfg.backup.existingObjectStore }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "platform.name" $name }}
+  namespace: {{ $cfg.namespace | quote }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  instances: {{ $cfg.instances }}
+  imageName: {{ $cfg.image | quote }}
+  enableSuperuserAccess: false
+  primaryUpdateStrategy: unsupervised
+  enablePDB: {{ $.Values.global.platform.availability.pdb.enabled }}
+  storage:
+    size: {{ $cfg.storage | quote }}
+    {{- with (include "platform.storageClass" (dict "root" $ "local" $cfg.storageClass)) }}
+    storageClass: {{ . | quote }}
+    {{- end }}
+  resources:
+    {{- toYaml $cfg.resources | nindent 4 }}
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: {{ ternary "required" "preferred" (and (eq $production "true") (ne $.Values.global.platform.availability.mode "singleNode")) }}
+    topologyKey: kubernetes.io/hostname
+  {{- if gt (int $cfg.synchronousReplicas) 0 }}
+  postgresql:
+    synchronous:
+      method: any
+      number: {{ $cfg.synchronousReplicas }}
+      dataDurability: {{ $cfg.dataDurability }}
+  {{- end }}
+  bootstrap:
+    {{- if $cfg.recovery }}
+    recovery:
+      source: restore-source
+      {{- with $cfg.recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
+    initdb:
+      database: {{ default $name $cfg.database | quote }}
+      owner: {{ default $name $cfg.owner | quote }}
+      {{- with $cfg.credentialsSecret }}
+      secret:
+        name: {{ . | quote }}
+      {{- end }}
+    {{- end }}
+  {{- if $cfg.recovery }}
+  externalClusters:
+    - name: restore-source
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ required "recovery.objectStore is required" $cfg.recovery.objectStore | quote }}
+          serverName: {{ required "recovery.sourceCluster is required" $cfg.recovery.sourceCluster | quote }}
+  {{- end }}
+  {{- if $cfg.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $storeName | quote }}
+  {{- end }}
+{{- if $cfg.backup.enabled }}
+{{- if not $cfg.backup.existingObjectStore }}
+{{- $_ := required "backup.objectStore.destinationPath is required when creating an ObjectStore" $cfg.backup.objectStore.destinationPath }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $storeName | quote }}
+  namespace: {{ $cfg.namespace | quote }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  retentionPolicy: {{ (default $.Values.global.platform.backup.retention $cfg.backup.retention) | quote }}
+  configuration:
+    {{- toYaml $cfg.backup.objectStore | nindent 4 }}
+{{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ printf "%s-backup" $name | quote }}
+  namespace: {{ $cfg.namespace | quote }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $name | quote }}
+  schedule: {{ $cfg.backup.schedule | quote }}
+  backupOwnerReference: none
+  immediate: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+{{- end }}

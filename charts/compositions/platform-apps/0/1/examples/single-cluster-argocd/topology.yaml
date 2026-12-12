@@ -1,0 +1,8 @@
+# Synthetic topology only. Combine with presets/minimal.yaml and applications.yaml.
+clusters:
+  - name: demo-argo
+    server: https://argo.example.invalid
+    delivery:
+      controller: argo
+      namespace: argocd
+      project: demo

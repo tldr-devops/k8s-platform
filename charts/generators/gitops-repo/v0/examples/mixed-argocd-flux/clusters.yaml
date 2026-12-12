@@ -1,0 +1,22 @@
+# Synthetic controller topology and optional Argo root bootstrap.
+enabled: true
+repository:
+  url: https://git.example.invalid/example-org/gitops-repo
+  revision: 0123456789abcdef0123456789abcdef01234567
+catalog:
+  argoBootstrap:
+    enabled: true
+clusters:
+  - name: demo-argo
+    server: https://argo.example.invalid
+    delivery:
+      controller: argo
+      namespace: argocd
+      controlPlaneServer: https://argocd.example.invalid
+      project: demo
+  - name: demo-flux
+    server: https://flux.example.invalid
+    delivery:
+      controller: flux
+      namespace: flux-system
+      interval: 10m

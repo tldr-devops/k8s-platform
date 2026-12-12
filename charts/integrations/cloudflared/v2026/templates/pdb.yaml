@@ -1,0 +1,16 @@
+{{- if .Values.enabled }}
+{{- $workload := include "cloudflared.workload" . | fromYaml }}
+{{- if and $workload.pdb (gt (int $workload.replicas) 1) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cloudflared.name" . }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ $workload.pdbMaxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "cloudflared.selector" . | nindent 6 }}
+{{- end }}
+{{- end }}

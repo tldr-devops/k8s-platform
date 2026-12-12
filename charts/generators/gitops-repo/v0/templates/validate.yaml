@@ -1,0 +1,105 @@
+{{- /* Validate topology and the optional exact-pinned platform-apps links. */ -}}
+{{- if .Values.enabled -}}
+{{- if and (empty .Values.org.teams) (empty .Values.clusters) -}}
+  {{- fail "enabled generator requires at least one org team or cluster" -}}
+{{- end -}}
+{{- $teamNames := dict -}}
+{{- range $index, $team := .Values.org.teams -}}
+  {{- if hasKey $teamNames $team.name -}}
+    {{- fail (printf "org.teams[%d].name duplicates %q" $index $team.name) -}}
+  {{- end -}}
+  {{- $_ := set $teamNames $team.name true -}}
+{{- end -}}
+{{- $clusterNames := dict -}}
+{{- $clusterByName := dict -}}
+{{- $hasArgoCluster := false -}}
+{{- range $index, $cluster := .Values.clusters -}}
+  {{- if hasKey $clusterNames $cluster.name -}}
+    {{- fail (printf "clusters[%d].name duplicates %q" $index $cluster.name) -}}
+  {{- end -}}
+  {{- $_ := set $clusterNames $cluster.name true -}}
+  {{- $_ := set $clusterByName $cluster.name $cluster -}}
+  {{- if regexMatch "^https://[^/]*@" $cluster.server -}}
+    {{- fail (printf "clusters[%d].server must not embed credentials" $index) -}}
+  {{- end -}}
+  {{- if and $cluster.delivery.controlPlaneServer (regexMatch "^https://[^/]*@" $cluster.delivery.controlPlaneServer) -}}
+    {{- fail (printf "clusters[%d].delivery.controlPlaneServer must not embed credentials" $index) -}}
+  {{- end -}}
+  {{- if eq $cluster.delivery.controller "argo" -}}
+    {{- $hasArgoCluster = true -}}
+  {{- else if ne $cluster.delivery.controller "flux" -}}
+    {{- fail (printf "clusters[%d].delivery.controller must be argo or flux" $index) -}}
+  {{- end -}}
+{{- end -}}
+{{- range $clusterName, $bundle := .Values.bundles -}}
+  {{- if not (hasKey $clusterNames $clusterName) -}}
+    {{- fail (printf "bundles key %q must match a clusters[].name" $clusterName) -}}
+  {{- end -}}
+  {{- if $bundle.enabled -}}
+    {{- $cluster := index $clusterByName $clusterName -}}
+    {{- $source := $bundle.source -}}
+    {{- if eq $source.type "git-helm" -}}
+      {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
+        {{- fail (printf "bundles.%s Git chart source requires url, path, and a 40- or 64-character lowercase commit SHA revision" $clusterName) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "bundle repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+    {{- else if eq $source.type "helm-http" -}}
+      {{- if or (not $source.url) (ne $source.chart "platform-apps") (not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $source.version)) -}}
+        {{- fail (printf "bundles.%s HTTP bundle must reference platform-apps with an exact semantic version" $clusterName) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "bundle repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+    {{- else if eq $source.type "helm-oci" -}}
+      {{- if or (not $source.url) (not (regexMatch "^sha256:[0-9a-f]{64}$" $source.digest)) -}}
+        {{- fail (printf "bundles.%s OCI bundle requires url and sha256:<64 lowercase hex> digest" $clusterName) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "bundle repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+      {{- if eq $cluster.delivery.controller "argo" -}}
+        {{- fail (printf "bundles.%s OCI digest link is supported only by Flux OCIRepository in this chart" $clusterName) -}}
+      {{- end -}}
+    {{- else -}}
+      {{- fail (printf "bundles.%s source.type must be git-helm, helm-http, or helm-oci" $clusterName) -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $bundle.values) -}}
+      {{- fail (printf "bundles.%s.values must be a platform-apps values object" $clusterName) -}}
+    {{- end -}}
+    {{- if and (eq $cluster.delivery.controller "argo") (not $cluster.delivery.project) -}}
+      {{- fail (printf "bundles.%s Argo delivery requires clusters[].delivery.project" $clusterName) -}}
+    {{- end -}}
+    {{- if and (eq $cluster.delivery.controller "flux") (not $cluster.delivery.interval) -}}
+      {{- fail (printf "bundles.%s Flux delivery requires clusters[].delivery.interval" $clusterName) -}}
+    {{- end -}}
+    {{- range $appCluster, $_ := $bundle.values.applications -}}
+      {{- if ne $appCluster $clusterName -}}
+        {{- fail (printf "bundles.%s.values.applications may only contain the matching cluster key %q" $clusterName $clusterName) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.catalog.argoBootstrap.enabled -}}
+  {{- if not $hasArgoCluster -}}
+    {{- fail "catalog.argoBootstrap requires at least one Argo cluster" -}}
+  {{- end -}}
+  {{- if or (not .Values.repository.url) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" .Values.repository.revision)) -}}
+    {{- fail "catalog.argoBootstrap requires repository.url and a 40- or 64-character lowercase repository.revision commit SHA" -}}
+  {{- end -}}
+  {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" .Values.repository.url -}}
+    {{- fail "repository.url must not embed credentials; configure controller-managed source access" -}}
+  {{- end -}}
+  {{- range $index, $cluster := .Values.clusters -}}
+    {{- if eq $cluster.delivery.controller "argo" -}}
+      {{- if or (not $cluster.delivery.controlPlaneServer) (not $cluster.delivery.project) -}}
+        {{- fail (printf "clusters[%d] Argo bootstrap requires delivery.controlPlaneServer and delivery.project" $index) -}}
+      {{- end -}}
+      {{- if regexMatch "^https://[^/]*@" $cluster.delivery.controlPlaneServer -}}
+        {{- fail (printf "clusters[%d].delivery.controlPlaneServer must not embed credentials" $index) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

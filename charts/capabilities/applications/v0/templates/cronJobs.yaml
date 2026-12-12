@@ -1,0 +1,10 @@
+{{- range $name, $cfg := .Values.cronJobs }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

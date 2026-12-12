@@ -1,0 +1,18 @@
+global:
+  environment: test
+  storageClass: standard
+services:
+  kafka:
+    ci-kafka:
+      namespace: platform-ci-data
+      brokers: 1
+      controllers: 1
+      storage: 1Gi
+      controllerStorage: 1Gi
+      users:
+        ci-client:
+          acls:
+            - resource: {type: topic, name: ci-sentinel, patternType: literal}
+              operations: [Read, Write, Describe, Create]
+            - resource: {type: group, name: ci-, patternType: prefix}
+              operations: [Read, Describe]

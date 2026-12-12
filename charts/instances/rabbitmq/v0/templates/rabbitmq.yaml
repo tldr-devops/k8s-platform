@@ -1,0 +1,67 @@
+{{- range $name, $input := .Values.services.rabbitmq }}
+{{- $cfg := mergeOverwrite (deepCopy $.Values.defaults.rabbitmq) $input }}
+{{- $production := include "platform.production" $ }}
+{{- if and $production (lt (int $cfg.replicas) 3) }}
+{{- fail (printf "RabbitMQ %s: production requires at least 3 replicas" $name) }}
+{{- end }}
+{{- if and $production (not $cfg.tlsSecret) }}
+{{- fail (printf "RabbitMQ %s: production requires tlsSecret" $name) }}
+{{- end }}
+{{- if eq (mod (int $cfg.replicas) 2) 0 }}
+{{- fail (printf "RabbitMQ %s: choose an odd replica count for quorum queues" $name) }}
+{{- end }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: {{ include "platform.name" $name }}
+  namespace: {{ $cfg.namespace | quote }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  {{- with $cfg.image }}
+  image: {{ . | quote }}
+  {{- end }}
+  persistence:
+    storage: {{ $cfg.storage | quote }}
+    {{- with (include "platform.storageClass" (dict "root" $ "local" $cfg.storageClass)) }}
+    storageClassName: {{ . | quote }}
+    {{- end }}
+  resources:
+    {{- toYaml $cfg.resources | nindent 4 }}
+  {{- with $cfg.tlsSecret }}
+  tls:
+    secretName: {{ . | quote }}
+    disableNonTLSListeners: true
+  {{- end }}
+  rabbitmq:
+    additionalConfig: |
+      default_queue_type = quorum
+      cluster_partition_handling = pause_minority
+  affinity:
+    podAntiAffinity:
+      {{- if $production }}
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+          topologyKey: kubernetes.io/hostname
+      {{- else }}
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: {{ $name }}
+            topologyKey: kubernetes.io/hostname
+      {{- end }}
+  override:
+    statefulSet:
+      spec:
+        persistentVolumeClaimRetentionPolicy:
+          whenDeleted: Retain
+          whenScaled: Retain
+{{- end }}

@@ -1,0 +1,6 @@
+foundation:
+  tenants:
+    tenant-validation:
+      groups: [tenant-developers]
+      gatewayPrivate: true
+      gatewayPublic: false

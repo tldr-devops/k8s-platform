@@ -1,0 +1,13 @@
+{{- range $name, $cfg := .Values.keeperInstances }}
+---
+apiVersion: clickhouse-keeper.altinity.com/v1
+kind: ClickHouseKeeperInstallation
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

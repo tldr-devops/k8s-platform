@@ -1,0 +1,9 @@
+global:
+  environment: test
+  storageClass: standard
+services:
+  rabbitmq:
+    ci-rabbit:
+      namespace: platform-ci-data
+      replicas: 1
+      storage: 1Gi

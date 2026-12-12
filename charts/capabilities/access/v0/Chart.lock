@@ -1,0 +1,9 @@
+dependencies:
+- name: oauth2-proxy
+  repository: https://oauth2-proxy.github.io/manifests
+  version: 10.7.4
+- name: authentik
+  repository: https://charts.goauthentik.io
+  version: 2026.8.5
+digest: sha256:4976a11c264f533f0b2b776997863507fc86c7517deb5a897bc8c8f29f7dbab6
+generated: "2026-11-28T19:03:56.316671847+01:00"

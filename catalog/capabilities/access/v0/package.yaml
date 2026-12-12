@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: access
+  version: 0.1.0
+spec:
+  chartPath: charts/capabilities/access/v0
+  status: unpublished
+  sourceOnly: true

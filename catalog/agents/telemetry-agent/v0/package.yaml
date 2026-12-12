@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: telemetry-agent
+  version: 0.1.0
+spec:
+  chartPath: charts/agents/telemetry-agent/v0
+  status: unpublished
+  sourceOnly: true

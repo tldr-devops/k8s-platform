@@ -1,0 +1,141 @@
+{{- if .Values.agent.enabled }}
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: {{ include "telemetry.name" . }}-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "telemetry.labels" . | nindent 4 }}
+spec:
+  mode: daemonset
+  managementState: managed
+  # Operator reconciles resources; Renovate + release reviews own image upgrades.
+  upgradeStrategy: none
+  image: {{ include "telemetry.image" . | quote }}
+  serviceAccount: {{ include "telemetry.name" . }}-agent
+  nodeSelector:
+    {{- toYaml .Values.nodeSelector | nindent 4 }}
+  tolerations:
+    {{- toYaml .Values.agent.tolerations | nindent 4 }}
+  resources:
+    {{- toYaml .Values.agent.resources | nindent 4 }}
+  securityContext:
+    # Host logs commonly require UID 0; no privileged mode or Linux capabilities.
+    runAsUser: {{ ternary 0 10001 (or .Values.agent.logs .Values.agent.checkpoint.enabled) }}
+    runAsNonRoot: {{ not (or .Values.agent.logs .Values.agent.checkpoint.enabled) }}
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+    seccompProfile: {type: RuntimeDefault}
+  env:
+    {{- include "telemetry.env" . | nindent 4 }}
+  ports:
+    - {name: otlp-grpc, port: 4317}
+    - {name: otlp-http, port: 4318}
+  volumes:
+    - name: temporary
+      emptyDir: {}
+    {{- if .Values.agent.logs }}
+    - name: pod-logs
+      hostPath:
+        path: {{ .Values.agent.hostLogPath | quote }}
+        type: Directory
+    {{- end }}
+    {{- if .Values.agent.checkpoint.enabled }}
+    - name: checkpoints
+      hostPath:
+        path: {{ .Values.agent.checkpoint.hostPath | quote }}
+        type: DirectoryOrCreate
+    {{- end }}
+    {{- if (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) }}
+    - name: exporter-ca
+      secret:
+        secretName: {{ (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) | quote }}
+    {{- end }}
+    {{- if .Values.agent.kubeletCASecretName }}
+    - name: kubelet-ca
+      secret:
+        secretName: {{ .Values.agent.kubeletCASecretName | quote }}
+    {{- end }}
+  volumeMounts:
+    - {name: temporary, mountPath: /tmp}
+    {{- if .Values.agent.logs }}
+    - {name: pod-logs, mountPath: /var/log/pods, readOnly: true}
+    {{- end }}
+    {{- if .Values.agent.checkpoint.enabled }}
+    - {name: checkpoints, mountPath: /var/lib/otelcol}
+    {{- end }}
+    {{- if (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) }}
+    - {name: exporter-ca, mountPath: /etc/otel-ca, readOnly: true}
+    {{- end }}
+    {{- if .Values.agent.kubeletCASecretName }}
+    - {name: kubelet-ca, mountPath: /etc/kubelet-ca, readOnly: true}
+    {{- end }}
+  config:
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+      {{- if .Values.agent.checkpoint.enabled }}
+      file_storage:
+        directory: /var/lib/otelcol
+        create_directory: true
+      {{- end }}
+    receivers:
+      otlp:
+        protocols:
+          grpc: {endpoint: 0.0.0.0:4317}
+          http: {endpoint: 0.0.0.0:4318}
+      {{- if .Values.agent.logs }}
+      filelog:
+        include: [/var/log/pods/*/*/*.log]
+        exclude:
+          - /var/log/pods/${env:K8S_NAMESPACE}_${env:K8S_POD_NAME}_*/*/*.log
+        include_file_path: true
+        start_at: end
+        {{- if .Values.agent.checkpoint.enabled }}
+        storage: file_storage
+        {{- end }}
+        operators:
+          - {type: container, id: container-parser}
+      {{- end }}
+      {{- if .Values.agent.nodeMetrics }}
+      kubeletstats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: https://${env:K8S_NODE_IP}:10250
+        insecure_skip_verify: {{ .Values.agent.kubeletInsecureSkipVerify }}
+        {{- if .Values.agent.kubeletCASecretName }}
+        ca_file: /etc/kubelet-ca/ca.crt
+        {{- end }}
+        metric_groups: [node, pod, container, volume]
+      {{- end }}
+    processors:
+      {{- include "telemetry.processors" . | nindent 6 }}
+      k8sattributes:
+        auth_type: serviceAccount
+        filter:
+          node_from_env_var: K8S_NODE_NAME
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.pod.uid, k8s.node.name, k8s.deployment.name, k8s.statefulset.name, k8s.daemonset.name, k8s.job.name, k8s.cronjob.name]
+        pod_association:
+          - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+          - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+          - sources: [{from: connection}]
+    exporters:
+      {{- include "telemetry.exporter" (dict "Values" .Values "persistent" .Values.agent.checkpoint.enabled) | nindent 6 }}
+    service:
+      extensions: [health_check{{ if .Values.agent.checkpoint.enabled }}, file_storage{{ end }}]
+      pipelines:
+        logs:
+          receivers: [otlp{{ if .Values.agent.logs }}, filelog{{ end }}]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [otlp/clickstack]
+        metrics:
+          receivers: [otlp{{ if .Values.agent.nodeMetrics }}, kubeletstats{{ end }}]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [otlp/clickstack]
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [otlp/clickstack]
+{{- end }}

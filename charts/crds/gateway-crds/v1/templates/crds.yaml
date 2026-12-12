@@ -1,0 +1,51 @@
+{{- /* Gateway API CRDs */}}
+{{- if .Values.gatewayApi.enabled }}
+{{- $vendorPath := "files/standard-install.yaml" }}
+{{- $data := .Files.Get $vendorPath }}
+{{- if not $data }}
+{{- fail (printf "Vendor file not found: %s. Run scripts/update-gateway-crds.py to refresh." $vendorPath) }}
+{{- end }}
+{{- $parts := splitList "\n---\n" $data }}
+{{- range $part := $parts }}
+{{- if gt (len $part) 0 }}
+{{- $doc := fromYaml $part }}
+{{- if and (eq (typeOf $doc) "map[string]interface {}") (hasKey $doc "kind") (eq $doc.kind "CustomResourceDefinition") }}
+{{- $_ := set $doc.metadata "annotations" (mergeOverwrite (default dict $doc.metadata.annotations) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm" "gateway-crds.k8s-platform.io/managed-by" "gateway-crds" "gateway-crds.k8s-platform.io/source" "gateway-api")) }}
+{{- end }}
+{{- if and (eq (typeOf $doc) "map[string]interface {}") (hasKey $doc "kind") (ne $doc.kind "") }}
+---
+{{ toYaml $doc }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* Envoy Gateway CRDs */}}
+{{- if .Values.envoyGateway.enabled }}
+{{- $envoyDir := "files" }}
+{{- $files := list
+  "gateway.envoyproxy.io_backends.yaml"
+  "gateway.envoyproxy.io_backendtrafficpolicies.yaml"
+  "gateway.envoyproxy.io_clienttrafficpolicies.yaml"
+  "gateway.envoyproxy.io_envoyextensionpolicies.yaml"
+  "gateway.envoyproxy.io_envoypatchpolicies.yaml"
+  "gateway.envoyproxy.io_envoyproxies.yaml"
+  "gateway.envoyproxy.io_httproutefilters.yaml"
+  "gateway.envoyproxy.io_securitypolicies.yaml"
+}}
+{{- range $file := $files }}
+{{- $path := printf "%s/%s" $envoyDir $file }}
+{{- $data := $.Files.Get $path }}
+{{- if not $data }}
+{{- fail (printf "Vendor file not found: %s. Run scripts/update-gateway-crds.py to refresh." $path) }}
+{{- end }}
+{{- $doc := fromYaml $data }}
+{{- if and (eq (typeOf $doc) "map[string]interface {}") (hasKey $doc "kind") (eq $doc.kind "CustomResourceDefinition") }}
+{{- $_ := set $doc.metadata "annotations" (mergeOverwrite (default dict $doc.metadata.annotations) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm" "gateway-crds.k8s-platform.io/managed-by" "gateway-crds" "gateway-crds.k8s-platform.io/source" "envoy-gateway")) }}
+{{- end }}
+{{- if and (eq (typeOf $doc) "map[string]interface {}") (hasKey $doc "kind") (ne $doc.kind "") }}
+---
+{{ toYaml $doc }}
+{{- end }}
+{{- end }}
+{{- end }}

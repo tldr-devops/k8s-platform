@@ -1,0 +1,8 @@
+# Organization input for the mixed Argo/Flux quickstart.
+# Pass as its own Helm values file with clusters.yaml and bundles.yaml.
+# Contains only the chart's org section; topology and bundle values are separate.
+org:
+  name: example-org
+  teams:
+    - name: platform-team
+    - name: product-team

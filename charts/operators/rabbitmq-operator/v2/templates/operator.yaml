@@ -1,0 +1,18 @@
+{{- if or (gt (len .Release.Namespace) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .Release.Namespace)) }}
+{{- fail "Release namespace must be a Kubernetes DNS label" }}
+{{- end }}
+{{- $upstream := .Files.Get "upstream.yaml" | fromYaml }}
+{{- if ne ($.Files.Get "files/upstream-version.txt" | trim) $upstream.version }}
+{{- fail "RabbitMQ upstream version changed: run scripts/refresh-dependencies.sh and commit its output" }}
+{{- end }}
+{{- /* Replace namespaces, webhook service references and certificate DNS names together. */}}
+{{- range $object := (.Files.Get "files/upstream.json" | replace "rabbitmq-system" .Release.Namespace | fromJsonArray) }}
+{{- if eq $object.kind "CustomResourceDefinition" }}
+  {{- $_ := set $object.metadata "annotations" (mergeOverwrite (default dict $object.metadata.annotations) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm")) }}
+{{- end }}
+{{- if eq $object.kind "Deployment" }}
+  {{- $_ := set (index $object.spec.template.spec.containers 0) "resources" $.Values.resources }}
+{{- end }}
+---
+{{ toYaml $object }}
+{{- end }}

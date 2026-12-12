@@ -1,0 +1,13 @@
+apiVersion: v2
+name: cache
+description: Official stable Valkey Helm chart with Sentinel-managed HA
+type: application
+version: 9.0.0
+appVersion: "9.1.3"
+kubeVersion: '>=1.34.0-0 <1.37.0-0'
+dependencies:
+- name: valkey
+  version: 1.0.0
+  repository: https://valkey.io/valkey-helm/
+  alias: valkey
+  condition: features.valkey.enabled

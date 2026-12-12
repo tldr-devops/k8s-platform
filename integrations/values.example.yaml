@@ -1,0 +1,72 @@
+# Synthetic capability values bundle for independent chart renders. Pass only
+# the relevant chart section and applicable global settings to Helm.
+global:
+  clusterName: example
+  environment: development
+  domain: example.invalid
+  storageClass: standard
+  issuerName: example-issuer
+  platform:
+    backup:
+      retention: 14d
+    secrets:
+      storeName: example-store
+    telemetry:
+      endpoint: clickstack.example.invalid:4317
+      apiKeySecretName: otlp-credentials
+    availability:
+      replicas: 2
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+  certificates:
+    example:
+      namespace: example-app
+      spec:
+        secretName: example-tls
+secrets:
+  enabled: true
+  externalSecretResources:
+    example:
+      namespace: example-app
+      spec:
+        refreshInterval: 1h
+        target:
+          name: example-credentials
+        data:
+          - secretKey: password
+            remoteRef:
+              key: example/app
+observability:
+  enabled: true
+  features:
+    opentelemetryOperator:
+      enabled: true
+  telemetryAgent:
+    enabled: true
+    agent:
+      enabled: true
+      logs: false
+      nodeMetrics: false
+      checkpoint:
+        enabled: false
+    cluster:
+      enabled: true
+databases:
+  enabled: true
+  features:
+    cloudnativePg:
+      enabled: true
+  postgresql:
+    enabled: true
+    services:
+      postgresql:
+        example-db:
+          namespace: example-app
+          instances: 1
+          synchronousReplicas: 0
+          storage: 1Gi
+applications:
+  enabled: true

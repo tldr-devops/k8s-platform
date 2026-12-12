@@ -1,0 +1,5 @@
+# Organization structure only; application presets live in platform-apps.
+org:
+  name: example-org
+  teams:
+    - name: platform-team

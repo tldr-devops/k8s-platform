@@ -1,0 +1,10 @@
+.DS_Store
+.git/
+.gitignore
+__pycache__/
+*.pyc
+tests/
+*.secret.yaml
+*.decrypted.yaml
+*.kubeconfig
+.env

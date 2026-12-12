@@ -1,0 +1,35 @@
+{{- if and .Values.enabled (eq .Values.mode "local") }}
+{{- include "cloudflared.validate" . }}
+{{- $settings := include "cloudflared.settings" . | fromYaml }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cloudflared.name" . }}
+  labels:
+    {{- include "cloudflared.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    tunnel: {{ .Values.tunnel.id | quote }}
+    credentials-file: /etc/cloudflared/credentials/credentials.json
+    no-autoupdate: true
+    metrics: 0.0.0.0:2000
+    loglevel: info
+    protocol: {{ .Values.protocol }}
+    edge-ip-version: {{ .Values.edgeIPVersion | quote }}
+    grace-period: 30s
+    ingress:
+    {{- range $settings.hostnames }}
+      - hostname: {{ . | quote }}
+        service: {{ printf "%s://%s.%s.svc.%s:%v" $settings.origin.scheme $settings.origin.serviceName $settings.origin.namespace $settings.clusterDomain $settings.origin.port | quote }}
+        originRequest:
+          noTLSVerify: false
+          httpHostHeader: {{ . | quote }}
+          {{- if eq $.Values.origin.scheme "https" }}
+          originServerName: {{ $.Values.origin.serverName | quote }}
+          {{- if $.Values.origin.caSecretName }}
+          caPool: /etc/cloudflared/ca/ca.crt
+          {{- end }}
+          {{- end }}
+    {{- end }}
+      - service: http_status:404
+{{- end }}

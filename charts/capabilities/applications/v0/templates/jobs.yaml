@@ -1,0 +1,10 @@
+{{- range $name, $cfg := .Values.jobs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

@@ -1,0 +1,53 @@
+# Synthetic source pins and app-specific values; none of these are deployable.
+catalog:
+  gatewayCrdsGit:
+    source:
+      url: https://git.example.invalid/k8s-platform
+      revision: 0123456789abcdef0123456789abcdef01234567
+  otelCollectorHelmDaemonSet:
+    source:
+      url: https://charts.example.invalid/opentelemetry
+      version: 0.0.0-example
+applications:
+  demo-argo:
+    - name: git-api
+      namespace: api
+      release: git-api
+      source:
+        type: git
+        url: https://git.example.invalid/example-org/api-manifests
+        revision: 89abcdef0123456789abcdef0123456789abcdef
+        path: deploy/overlays/demo
+      values: {}
+    - name: argo-web
+      namespace: web
+      release: argo-web
+      source:
+        type: helm
+        repositoryType: http
+        url: https://charts.example.invalid
+        chart: demo-web
+        version: 0.1.0
+      values:
+        replicas: 1
+  demo-flux:
+    - name: git-worker
+      namespace: workers
+      release: worker
+      source:
+        type: git
+        url: https://git.example.invalid/example-org/worker-manifests
+        revision: fedcba9876543210fedcba9876543210fedcba98
+        path: clusters/demo/worker
+      values: {}
+    - name: flux-web
+      namespace: web
+      release: flux-web
+      source:
+        type: helm
+        repositoryType: http
+        url: https://charts.example.invalid
+        chart: demo-web
+        version: 0.1.0
+      values:
+        replicas: 2

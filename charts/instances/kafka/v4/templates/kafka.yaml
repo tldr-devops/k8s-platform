@@ -1,0 +1,112 @@
+{{- range $name, $input := .Values.services.kafka }}
+{{- $cfg := mergeOverwrite (deepCopy $.Values.defaults.kafka) $input }}
+{{- $production := include "platform.production" $ }}
+{{- if and $production (or (lt (int $cfg.brokers) 3) (lt (int $cfg.controllers) 3)) }}
+{{- fail (printf "Kafka %s: production requires at least 3 brokers and 3 controllers" $name) }}
+{{- end }}
+{{- if eq (mod (int $cfg.controllers) 2) 0 }}
+{{- fail (printf "Kafka %s: controllers must have an odd replica count" $name) }}
+{{- end }}
+{{- $rf := min 3 (int $cfg.brokers) }}
+{{- range $role := list "controller" "broker" }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: {{ printf "%s-%ss" (include "platform.name" $name) $role }}
+  namespace: {{ $cfg.namespace | quote }}
+  labels:
+    strimzi.io/cluster: {{ $name | quote }}
+    {{- include "platform.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  replicas: {{ ternary $cfg.controllers $cfg.brokers (eq $role "controller") }}
+  roles: [{{ $role }}]
+  resources:
+    {{- toYaml $cfg.resources | nindent 4 }}
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ ternary $cfg.controllerStorage $cfg.storage (eq $role "controller") | quote }}
+        deleteClaim: false
+        kraftMetadata: shared
+        {{- with (include "platform.storageClass" (dict "root" $ "local" $cfg.storageClass)) }}
+        class: {{ . | quote }}
+        {{- end }}
+  template:
+    pod:
+      affinity:
+        podAntiAffinity:
+          {{- if $production }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  strimzi.io/cluster: {{ $name | quote }}
+                  strimzi.io/pool-name: {{ printf "%s-%ss" $name $role | quote }}
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    strimzi.io/cluster: {{ $name | quote }}
+                    strimzi.io/pool-name: {{ printf "%s-%ss" $name $role | quote }}
+                topologyKey: kubernetes.io/hostname
+          {{- end }}
+{{- end }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: {{ include "platform.name" $name }}
+  namespace: {{ $cfg.namespace | quote }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  kafka:
+    version: {{ $cfg.version | quote }}
+    metadataVersion: {{ $cfg.metadataVersion | quote }}
+    listeners:
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+        authentication:
+          type: scram-sha-512
+    authorization:
+      type: simple
+    config:
+      offsets.topic.replication.factor: {{ $rf }}
+      transaction.state.log.replication.factor: {{ $rf }}
+      transaction.state.log.min.isr: {{ max 1 (sub $rf 1) }}
+      default.replication.factor: {{ $rf }}
+      min.insync.replicas: {{ max 1 (sub $rf 1) }}
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+{{- range $username, $user := $cfg.users }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: {{ include "platform.name" $username }}
+  namespace: {{ $cfg.namespace | quote }}
+  labels:
+    strimzi.io/cluster: {{ $name | quote }}
+  annotations:
+    {{- include "platform.annotations" $ | nindent 4 }}
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      {{- toYaml (required "Kafka user requires a nonempty acls array" $user.acls) | nindent 6 }}
+{{- end }}
+{{- end }}

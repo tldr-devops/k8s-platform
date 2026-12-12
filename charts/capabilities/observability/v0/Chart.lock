@@ -1,0 +1,15 @@
+dependencies:
+- name: clickstack-operators
+  repository: https://clickhouse.github.io/ClickStack-helm-charts
+  version: 1.1.1
+- name: clickstack
+  repository: https://clickhouse.github.io/ClickStack-helm-charts
+  version: 3.8.0
+- name: opentelemetry-operator
+  repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+  version: 0.129.2
+- name: telemetry-agent
+  repository: file://../../../agents/telemetry-agent/v0
+  version: 0.1.0
+digest: sha256:cf5ed2ed3e6311b6fb639bb328ceb549804b9a232311f283e80b52252b10ad7b
+generated: "2026-12-10T20:10:44.780367535Z"

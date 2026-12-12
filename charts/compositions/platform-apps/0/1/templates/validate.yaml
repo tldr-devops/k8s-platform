@@ -1,0 +1,123 @@
+{{- /* Enforce immutable source pins before emitting controller resources. */ -}}
+{{- if .Values.enabled -}}
+{{- if empty .Values.clusters -}}
+  {{- fail "enabled platform-apps chart requires at least one cluster" -}}
+{{- end -}}
+{{- $gateway := .Values.catalog.gatewayCrdsGit -}}
+{{- $otel := .Values.catalog.otelCollectorHelmDaemonSet -}}
+{{- $gatewayEnabled := or $gateway.enabled (eq .Values.preset "minimal") -}}
+{{- $otelEnabled := or $otel.enabled (eq .Values.preset "minimal") -}}
+{{- if $gatewayEnabled -}}
+  {{- if or (not $gateway.source.url) (not $gateway.source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $gateway.source.revision)) -}}
+    {{- fail "catalog.gatewayCrdsGit requires source.url, source.path, and a 40- or 64-character lowercase source.revision commit SHA" -}}
+  {{- end -}}
+  {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $gateway.source.url -}}
+    {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+  {{- end -}}
+{{- end -}}
+{{- if $otelEnabled -}}
+  {{- if or (not $otel.source.url) (not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $otel.source.version)) -}}
+    {{- fail "catalog.otelCollectorHelmDaemonSet requires source.url and an exact source.version" -}}
+  {{- end -}}
+  {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $otel.source.url -}}
+    {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+  {{- end -}}
+  {{- if ne $otel.values.mode "daemonset" -}}
+    {{- fail "catalog.otelCollectorHelmDaemonSet.values.mode must remain daemonset" -}}
+  {{- end -}}
+{{- end -}}
+{{- $clusterNames := dict -}}
+{{- range $clusterIndex, $cluster := .Values.clusters -}}
+  {{- if hasKey $clusterNames $cluster.name -}}
+    {{- fail (printf "clusters[%d].name duplicates %q" $clusterIndex $cluster.name) -}}
+  {{- end -}}
+  {{- $_ := set $clusterNames $cluster.name true -}}
+  {{- $delivery := $cluster.delivery -}}
+  {{- if regexMatch "^https://[^/]*@" $cluster.server -}}
+    {{- fail (printf "clusters[%d].server must not embed credentials" $clusterIndex) -}}
+  {{- end -}}
+  {{- if eq $delivery.controller "argo" -}}
+    {{- if not $delivery.project -}}
+      {{- fail (printf "clusters[%d] Argo delivery requires delivery.project" $clusterIndex) -}}
+    {{- end -}}
+  {{- else if eq $delivery.controller "flux" -}}
+    {{- if not $delivery.interval -}}
+      {{- fail (printf "clusters[%d] Flux delivery requires delivery.interval" $clusterIndex) -}}
+    {{- end -}}
+  {{- else -}}
+    {{- fail (printf "clusters[%d].delivery.controller must be argo or flux" $clusterIndex) -}}
+  {{- end -}}
+  {{- $apps := default (list) (index $.Values.applications $cluster.name) -}}
+  {{- $resourceNames := dict -}}
+  {{- if $gatewayEnabled -}}
+    {{- $source := dict "type" "git-helm" "url" $gateway.source.url "revision" $gateway.source.revision "path" $gateway.source.path -}}
+    {{- $apps = append $apps (dict "name" $gateway.name "namespace" $gateway.namespace "release" $gateway.release "source" $source "values" $gateway.values) -}}
+  {{- end -}}
+  {{- if $otelEnabled -}}
+    {{- $source := dict "type" "helm" "repositoryType" "http" "url" $otel.source.url "chart" $otel.source.chart "version" $otel.source.version -}}
+    {{- $apps = append $apps (dict "name" $otel.name "namespace" $otel.namespace "release" $otel.release "source" $source "values" $otel.values) -}}
+  {{- end -}}
+  {{- $appNames := dict -}}
+  {{- range $appIndex, $app := $apps -}}
+    {{- if hasKey $appNames $app.name -}}
+      {{- fail (printf "clusters[%d] application name duplicates %q" $clusterIndex $app.name) -}}
+    {{- end -}}
+    {{- $_ := set $appNames $app.name true -}}
+    {{- $resourceName := printf "%s-%s" $cluster.name $app.release -}}
+    {{- $maxResourceNameLength := 63 -}}
+    {{- if eq $delivery.controller "flux" -}}
+      {{- $maxResourceNameLength = 56 -}}
+    {{- end -}}
+    {{- if gt (len $resourceName) $maxResourceNameLength -}}
+      {{- fail (printf "clusters[%d].applications[%d] cluster/release name must be at most %d characters for unique controller/source names" $clusterIndex $appIndex $maxResourceNameLength) -}}
+    {{- end -}}
+    {{- if hasKey $resourceNames $resourceName -}}
+      {{- fail (printf "clusters[%d].applications[%d] duplicates generated release resource name %q" $clusterIndex $appIndex $resourceName) -}}
+    {{- end -}}
+    {{- $_ := set $resourceNames $resourceName true -}}
+    {{- $source := $app.source -}}
+    {{- if or (eq $source.type "git") (eq $source.type "git-helm") -}}
+    {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
+        {{- fail (printf "clusters[%d].applications[%d] Git source requires url, path, and a 40- or 64-character lowercase commit SHA revision" $clusterIndex $appIndex) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+      {{- if and (eq $source.type "git") (not (empty $app.values)) -}}
+        {{- fail (printf "clusters[%d].applications[%d] Git-only sources do not consume Helm values; set values to {}" $clusterIndex $appIndex) -}}
+      {{- end -}}
+    {{- else if eq $source.type "helm" -}}
+      {{- if eq $source.repositoryType "http" -}}
+        {{- if or (not $source.url) (not $source.chart) -}}
+          {{- fail (printf "clusters[%d].applications[%d] HTTP Helm source requires url and chart" $clusterIndex $appIndex) -}}
+        {{- end -}}
+        {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+          {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+        {{- end -}}
+        {{- if not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $source.version) -}}
+          {{- fail (printf "clusters[%d].applications[%d] HTTP Helm source requires an exact semantic version" $clusterIndex $appIndex) -}}
+        {{- end -}}
+      {{- else if eq $source.repositoryType "oci" -}}
+        {{- if or (not $source.url) (not (regexMatch "^sha256:[0-9a-f]{64}$" $source.digest)) -}}
+          {{- fail (printf "clusters[%d].applications[%d] OCI source requires a sha256:<64 lowercase hex> digest" $clusterIndex $appIndex) -}}
+        {{- end -}}
+        {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+          {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+        {{- end -}}
+        {{- if eq $delivery.controller "argo" -}}
+          {{- fail (printf "clusters[%d].applications[%d] OCI digest delivery is supported only by Flux OCIRepository in this chart" $clusterIndex $appIndex) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- fail (printf "clusters[%d].applications[%d] Helm repositoryType must be http or oci" $clusterIndex $appIndex) -}}
+      {{- end -}}
+    {{- else -}}
+      {{- fail (printf "clusters[%d].applications[%d].source.type must be git, git-helm, or helm" $clusterIndex $appIndex) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range $clusterName, $_ := .Values.applications -}}
+  {{- if not (hasKey $clusterNames $clusterName) -}}
+    {{- fail (printf "applications key %q must match a clusters[].name" $clusterName) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

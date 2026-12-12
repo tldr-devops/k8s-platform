@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: connectivity
+  version: 0.1.0
+spec:
+  chartPath: charts/capabilities/connectivity/v0
+  status: unpublished
+  sourceOnly: true

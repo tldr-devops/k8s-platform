@@ -1,0 +1,11 @@
+apiVersion: v2
+name: gitops-repo
+description: Render-time generator for GitOps repository structure, controller handoff, bootstrap, and pinned platform-apps links
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: '>=1.34.0-0 <1.39.0-0'
+annotations:
+  category: generators
+  stability: preview
+  delivery: argo,flux

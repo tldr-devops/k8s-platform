@@ -1,0 +1,13 @@
+{{- range $name, $cfg := .Values.mysqlBackups }}
+---
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBClusterBackup
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $cfg.namespace | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

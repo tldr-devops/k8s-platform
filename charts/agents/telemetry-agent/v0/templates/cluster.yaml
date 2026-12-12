@@ -1,0 +1,67 @@
+{{- if .Values.cluster.enabled }}
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: {{ include "telemetry.name" . }}-cluster
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "telemetry.labels" . | nindent 4 }}
+spec:
+  mode: deployment
+  replicas: 1
+  deploymentUpdateStrategy:
+    type: Recreate
+  managementState: managed
+  upgradeStrategy: none
+  image: {{ include "telemetry.image" . | quote }}
+  serviceAccount: {{ include "telemetry.name" . }}-cluster
+  nodeSelector:
+    {{- toYaml .Values.nodeSelector | nindent 4 }}
+  resources:
+    {{- toYaml .Values.cluster.resources | nindent 4 }}
+  securityContext:
+    runAsUser: 10001
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+    seccompProfile: {type: RuntimeDefault}
+  env:
+    {{- include "telemetry.env" . | nindent 4 }}
+  {{- if (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) }}
+  volumes:
+    - name: exporter-ca
+      secret:
+        secretName: {{ (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) | quote }}
+  volumeMounts:
+    - {name: exporter-ca, mountPath: /etc/otel-ca, readOnly: true}
+  {{- end }}
+  config:
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    receivers:
+      k8s_cluster:
+        collection_interval: 30s
+        node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
+        allocatable_types_to_report: [cpu, memory, ephemeral-storage, pods]
+      k8sobjects:
+        auth_type: serviceAccount
+        objects:
+          - {name: events, mode: watch, group: events.k8s.io}
+    processors:
+      {{- include "telemetry.processors" . | nindent 6 }}
+    exporters:
+      {{- include "telemetry.exporter" . | nindent 6 }}
+    service:
+      extensions: [health_check]
+      pipelines:
+        metrics:
+          receivers: [k8s_cluster]
+          processors: [memory_limiter, resource/platform, batch]
+          exporters: [otlp/clickstack]
+        logs:
+          receivers: [k8sobjects]
+          processors: [memory_limiter, resource/platform, batch]
+          exporters: [otlp/clickstack]
+{{- end }}

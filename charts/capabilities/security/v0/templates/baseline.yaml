@@ -1,0 +1,115 @@
+{{- if .Values.baseline.enabled }}
+{{- $prefix := .Values.global.platform.labels.prefix }}
+{{- $security := .Values.global.platform.security }}
+{{- $name := printf "%s-workload" .Release.Name | trunc 51 | trimSuffix "-" }}
+{{- $actions := .Values.baseline.validationActions }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        {{ $prefix }}/security-profile: workload
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: containers
+      expression: 'object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : []) + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])'
+  validations:
+    - expression: 'variables.containers.all(c, (has(c.securityContext) && has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot) || (has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) && object.spec.securityContext.runAsNonRoot && (!has(c.securityContext) || !has(c.securityContext.runAsNonRoot))))'
+      message: All workload containers must runAsNonRoot, including when hostUsers is false.
+{{- if $security.readOnlyRootFilesystem }}
+    - expression: 'variables.containers.all(c, has(c.securityContext) && has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)'
+      message: Use readOnlyRootFilesystem with explicitly mounted writable volumes.
+{{- end }}
+{{- if not $security.automountServiceAccountToken }}
+    - expression: 'has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false'
+      message: Workload Pods must explicitly disable automountServiceAccountToken.
+    - expression: '!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.projected) || !has(v.projected.sources) || v.projected.sources.all(s, !has(s.serviceAccountToken)))'
+      message: Projected Kubernetes API tokens require a separately reviewed infrastructure namespace.
+{{- end }}
+    - expression: 'object.spec.containers.all(c, has(c.resources) && has(c.resources.requests) && "cpu" in c.resources.requests && "memory" in c.resources.requests && has(c.resources.limits) && "cpu" in c.resources.limits && "memory" in c.resources.limits) && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.resources) && has(c.resources.requests) && "cpu" in c.resources.requests && "memory" in c.resources.requests && has(c.resources.limits) && "cpu" in c.resources.limits && "memory" in c.resources.limits))'
+      message: Regular and init containers require CPU and memory requests and limits.
+    - expression: {{ printf "!(%q in namespaceObject.metadata.labels) || namespaceObject.metadata.labels[%q] != 'required' || (has(object.spec.hostUsers) && object.spec.hostUsers == false)" (printf "%s/user-namespaces" $prefix) (printf "%s/user-namespaces" $prefix) | quote }}
+      message: This namespace requires hostUsers false; verify node/runtime/volume compatibility first.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-pods
+spec:
+  policyName: {{ $name }}-pods
+  validationActions: {{ toJson $actions }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-services
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        {{ $prefix }}/security-profile: workload
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: '!has(object.spec.type) || object.spec.type == "ClusterIP"'
+      message: Tenant Services must use ClusterIP; external access belongs to the platform Gateway.
+    - expression: '!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0'
+      message: Tenant Service externalIPs are forbidden.
+    - expression: '!has(object.spec.externalName) || object.spec.externalName == ""'
+      message: Tenant ExternalName aliases are forbidden.
+    - expression: 'has(object.spec.selector) && size(object.spec.selector) > 0'
+      message: Tenant Services must select local Pods; manually managed endpoints are forbidden.
+    - expression: '!has(object.metadata.annotations) || object.metadata.annotations.all(k, !k.startsWith("tailscale.com/"))'
+      message: Tailscale exposure annotations are controlled by the platform.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-services
+spec:
+  policyName: {{ $name }}-services
+  validationActions: {{ toJson $actions }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-routes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        {{ $prefix }}/security-profile: workload
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [httproutes]
+  validations:
+    - expression: {{ printf "has(object.spec.parentRefs) && size(object.spec.parentRefs) > 0 && object.spec.parentRefs.all(p, (!has(p.group) || p.group == 'gateway.networking.k8s.io') && (!has(p.kind) || p.kind == 'Gateway') && has(p.namespace) && ((p.namespace == %q && p.name == %q && %q in namespaceObject.metadata.labels && namespaceObject.metadata.labels[%q] == 'true') || (p.namespace == %q && p.name == %q && %q in namespaceObject.metadata.labels && namespaceObject.metadata.labels[%q] == 'true')))" .Values.global.platform.network.gateways.private.namespace .Values.global.platform.network.gateways.private.name (printf "%s/gateway-private" $prefix) (printf "%s/gateway-private" $prefix) .Values.global.platform.network.gateways.public.namespace .Values.global.platform.network.gateways.public.name (printf "%s/gateway-public" $prefix) (printf "%s/gateway-public" $prefix) | quote }}
+      message: Route parentRefs must name an explicitly permitted platform Gateway.
+    - expression: '!has(object.spec.rules) || object.spec.rules.all(r, !has(r.backendRefs) || r.backendRefs.all(b, (!has(b.group) || b.group == "") && (!has(b.kind) || b.kind == "Service") && (!has(b.namespace) || b.namespace == object.metadata.namespace)))'
+      message: Route backendRefs must refer to Services in the same namespace.
+    - expression: '!has(object.spec.rules) || object.spec.rules.all(r, !has(r.filters) || r.filters.all(f, f.type != "RequestMirror"))'
+      message: Traffic mirroring requires a separate reviewed platform policy.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-routes
+spec:
+  policyName: {{ $name }}-routes
+  validationActions: {{ toJson $actions }}
+{{- end }}

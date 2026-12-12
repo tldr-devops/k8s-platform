@@ -1,0 +1,231 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "Europe/Warsaw",
+  "schedule": [
+    "before 7am on monday"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "automerge": false,
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 5,
+  "labels": [
+    "dependencies"
+  ],
+  "ignorePaths": [
+    "charts/**/charts/**",
+    "vendor/**/Chart.yaml",
+    "vendor/**/values.yaml",
+    "vendor/**/charts/**"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "helmv3",
+    "helm-values",
+    "pip_requirements",
+    "custom.regex"
+  ],
+  "helm-values": {
+    "managerFilePatterns": [
+      "/^charts/[^/]+/[^/]+/v[0-9]+/values\\.ya?ml$/",
+      "/^charts/compositions/platform-apps/[0-9]+/[0-9]+/values\\.ya?ml$/",
+      "/^(?:charts/compositions/platform-apps/[0-9]+/[0-9]+/production/|production/platform-apps/).*\\.ya?ml$/",
+      "/^profiles/minimal/values\\.ya?ml$/"
+    ],
+    "pinDigests": true
+  },
+  "helmv3": {
+    "managerFilePatterns": [
+      "/^charts/[^/]+/[^/]+/v[0-9]+/Chart\\.yaml$/",
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Reviewed upstream coordinates for immutable platform-apps Git and OCI pins",
+      "managerFilePatterns": ["/^(?:charts\/compositions\/platform-apps\/[0-9]+\/[0-9]+\/production\/.*|production\/platform-apps\/.*)\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate-digest: datasource=(?<datasource>git-refs|docker) depName=(?<depName>[^\\s]+) track=(?<currentValue>[^\\s]+)[ \\t]*\\r?\\n[ \\t]*(?:revision|digest):[ \\t]+[\"']?(?<currentDigest>[a-f0-9]{40}|sha256:[a-f0-9]{64})[\"']?(?:[ \\t]*\\r?\\n|$)"
+      ],
+      "depTypeTemplate": "platform-immutable-source"
+    },
+    {
+      "customType": "regex",
+      "description": "Explicitly annotated version pins, including tools and vendored operators",
+      "managerFilePatterns": [
+        "/\\.(?:ya?ml|env)$/",
+        "/\\.yaml\\.example$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+)(?: registryUrl=(?<registryUrl>[^\\s]+))?(?: versioning=(?<versioning>[^\\s]+))?(?: extractVersion=(?<extractVersion>[^\\s]+))?[ \\t]*\\r?\\n[ \\t]*[a-zA-Z0-9_.-]+[ \\t]*[:=][ \\t]*[\"']?(?<currentValue>v?[0-9][a-zA-Z0-9_.+-]*)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver-coerced{{/if}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Full image references used by operator custom resources",
+      "managerFilePatterns": [
+        "/^charts/[^/]+/[^/]+/v[0-9]+/values\\.ya?ml$/",
+        "/^(?:charts/compositions/platform-apps/[0-9]+/[0-9]+/production/|production/platform-apps/).*\\.ya?ml$/",
+        "/^profiles/.*\\.ya?ml$/",
+        "/^ci/.*\\.ya?ml$/",
+        "/^integrations/.*\\.ya?ml$/",
+        "/^examples/.*\\.ya?ml$/",
+        "/^tests/fixtures/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?:imageName|image|collectorImage|package):[ \\t]+[\"']?(?<depName>[a-zA-Z0-9._:/-]+):(?<currentValue>[a-zA-Z0-9_.-]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "kind node tags and content digests (each minor remains a separate lane)",
+      "managerFilePatterns": [
+        "/^ci/matrix\\.json$/"
+      ],
+      "matchStrings": [
+        "\"image\":\\s*\"(?<depName>kindest/node):(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "OCI chart dependencies in Chart.yaml",
+      "managerFilePatterns": [
+        "/^charts/[^/]+/[^/]+/v[0-9]+/Chart\\.yaml$/",
+      ],
+      "matchStrings": [
+        "name: (?<chartName>[^\\s]+)\\s+version: [\"']?(?<currentValue>[^\\s\"']+)[\"']?\\s+repository: oci://(?<chartRepository>[^\\s]+)"
+      ],
+      "depNameTemplate": "{{{chartRepository}}}/{{{chartName}}}",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned official Gateway API CRD release; vendor refresh is required in the update PR",
+      "managerFilePatterns": [
+        "/^vendor/gateway-api/source\\.json$/"
+      ],
+      "matchStrings": [
+        "\"version\":\\s*\"(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "kubernetes-sigs/gateway-api"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepTypes": ["platform-immutable-source"],
+      "matchUpdateTypes": ["major", "minor", "patch", "pin", "replacement"],
+      "enabled": false
+    },
+    {
+      "description": "All major upgrades need an explicit maintenance decision",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Helm 3 is the supported CLI contract; Helm 4 adoption is a separate change",
+      "matchPackageNames": [
+        "helm/helm"
+      ],
+      "allowedVersions": ">=3.0.0 <4.0.0"
+    },
+    {
+      "description": "Keep kubectl within one minor of every required matrix entry",
+      "matchPackageNames": [
+        "kubernetes/kubernetes"
+      ],
+      "allowedVersions": ">=1.35.0 <1.36.0"
+    },
+    {
+      "matchPackageNames": [
+        "kindest/node"
+      ],
+      "matchCurrentVersion": "/^v?1\\.34\\./",
+      "allowedVersions": ">=1.34.0 <1.35.0",
+      "groupName": "Kubernetes 1.34 node image"
+    },
+    {
+      "matchPackageNames": [
+        "kindest/node"
+      ],
+      "matchCurrentVersion": "/^v?1\\.35\\./",
+      "allowedVersions": ">=1.35.0 <1.36.0",
+      "groupName": "Kubernetes 1.35 node image"
+    },
+    {
+      "matchPackageNames": [
+        "kindest/node"
+      ],
+      "matchCurrentVersion": "/^v?1\\.36\\./",
+      "allowedVersions": ">=1.36.0 <1.37.0",
+      "groupName": "Kubernetes 1.36 node image"
+    },
+    {
+      "description": "Database major upgrades require explicit approval and a migration plan",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mongo",
+        "ghcr.io/cloudnative-pg/postgresql",
+        "docker.io/library/postgres",
+        "rabbitmq",
+        "valkey/valkey"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": [
+        "helmv3"
+      ],
+      "matchRegistryUrls": [
+        "/^file:\\/\\//"
+      ],
+      "enabled": false
+    }
+  ],
+  "postUpgradeTasks": {
+    "commands": [
+      "bash scripts/refresh-dependencies.sh origin/main",
+      "python3 scripts/renovate_platform_release.py --data-file \"$RENOVATE_POST_UPGRADE_COMMAND_DATA_FILE\""
+    ],
+    "dataFileTemplate": "{{{toJSON upgrades}}}",
+    "fileFilters": [
+      "charts/compositions/platform-apps/*/*/**",
+      "catalog/compositions/platform-apps/*/*/package.yaml",
+      "CHANGELOG.md",
+      "release-notes/platform-apps/*.md",
+      "charts/**/Chart.yaml",
+      "charts/**/Chart.lock",
+      "charts/**/values.yaml",
+      "charts/**/values.schema.json",
+      "charts/**/files/**",
+      "charts/**/upstream.yaml",
+      "vendor/**",
+      "values/**",
+      "schemas/**"
+    ],
+    "executionMode": "branch"
+  }
+}

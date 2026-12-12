@@ -1,0 +1,149 @@
+{{- /* Render a transport ConfigMap; materialize.sh writes a safe repository tree. */ -}}
+{{- if .Values.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-repo-file-tree
+data:
+  files.tsv: |
+{{- "\n" -}}
+{{- if .Values.org.teams -}}
+  {{- $teams := toYaml .Values.org.teams -}}
+  {{- printf "    org/%s/teams.yaml\t%s\n" .Values.org.name ($teams | b64enc) -}}
+{{- end -}}
+{{- $hasArgo := false -}}
+{{- $hasFlux := false -}}
+{{- range $cluster := .Values.clusters -}}
+  {{- if eq $cluster.delivery.controller "argo" -}}
+    {{- $hasArgo = true -}}
+  {{- else -}}
+    {{- $hasFlux = true -}}
+  {{- end -}}
+{{- end -}}
+{{- if $hasArgo -}}
+  {{- $controllerReadme := "# Argo CD controller handoff\n\nArgo CD installation, credentials, RBAC, and registered-cluster access are external prerequisites. This repository generator does not install or configure the controller. Review the generated root Application descriptor before applying it.\n" -}}
+  {{- printf "    controllers/argocd/README.md\t%s\n" ($controllerReadme | b64enc) -}}
+{{- end -}}
+{{- if $hasFlux -}}
+  {{- $controllerReadme := "# Flux controller handoff\n\nInstall and configure source-controller, helm-controller, and their APIs separately. The repository generator does not install or configure Flux. Point the consumer-owned root Kustomization at a generated cluster flux/apps directory after reviewing its resources.\n" -}}
+  {{- printf "    controllers/flux/README.md\t%s\n" ($controllerReadme | b64enc) -}}
+{{- end -}}
+{{- range $cluster := .Values.clusters -}}
+  {{- $clusterPath := printf "clusters/%s" $cluster.name -}}
+  {{- $delivery := $cluster.delivery -}}
+  {{- $bundle := index $.Values.bundles $cluster.name -}}
+  {{- $bundleEnabled := and $bundle $bundle.enabled -}}
+  {{- $clusterData := dict "name" $cluster.name "server" $cluster.server "delivery" $delivery -}}
+  {{- if $bundleEnabled -}}
+    {{- $bundleSummary := dict "enabled" true "release" $bundle.release "namespace" $bundle.namespace -}}
+    {{- $_ := set $clusterData "platformAppsBundle" $bundleSummary -}}
+  {{- end -}}
+  {{- printf "    %s/cluster.yaml\t%s\n" $clusterPath ((toYaml $clusterData) | b64enc) -}}
+  {{- $resourceNames := list -}}
+  {{- if eq $delivery.controller "argo" -}}
+    {{- $argoPath := printf "%s/argo/apps" $clusterPath -}}
+    {{- if $bundleEnabled -}}
+      {{- $bundleResourceName := printf "pa-%s" $cluster.name -}}
+      {{- $bundleFileName := "platform-apps.yaml" -}}
+      {{- $resourceNames = append $resourceNames $bundleFileName -}}
+      {{- $chartDelivery := dict "controller" "argo" "namespace" $delivery.namespace "project" $delivery.project -}}
+      {{- $chartCluster := dict "name" $cluster.name "server" $cluster.server "delivery" $chartDelivery -}}
+      {{- $chartValues := dict "enabled" true "clusters" (list $chartCluster) -}}
+      {{- if hasKey $bundle.values "preset" -}}
+        {{- $_ := set $chartValues "preset" $bundle.values.preset -}}
+      {{- end -}}
+      {{- if hasKey $bundle.values "catalog" -}}
+        {{- $_ := set $chartValues "catalog" $bundle.values.catalog -}}
+      {{- end -}}
+      {{- if hasKey $bundle.values "applications" -}}
+        {{- $_ := set $chartValues "applications" $bundle.values.applications -}}
+      {{- end -}}
+      {{- $helm := dict "releaseName" $bundle.release "values" (toYaml $chartValues) -}}
+      {{- $appSource := dict "repoURL" $bundle.source.url -}}
+      {{- if eq $bundle.source.type "git-helm" -}}
+        {{- $_ := set $appSource "targetRevision" $bundle.source.revision -}}
+        {{- $_ := set $appSource "path" $bundle.source.path -}}
+      {{- else -}}
+        {{- $_ := set $appSource "chart" $bundle.source.chart -}}
+        {{- $_ := set $appSource "targetRevision" $bundle.source.version -}}
+      {{- end -}}
+      {{- $_ := set $appSource "helm" $helm -}}
+      {{- $appMetadata := dict "name" $bundleResourceName "namespace" $delivery.namespace -}}
+      {{- $destination := dict "server" $cluster.server "namespace" $bundle.namespace -}}
+      {{- $appSpec := dict "project" $delivery.project "source" $appSource "destination" $destination -}}
+      {{- $application := dict "apiVersion" "argoproj.io/v1alpha1" "kind" "Application" "metadata" $appMetadata "spec" $appSpec -}}
+      {{- printf "    %s/%s\t%s\n" $argoPath $bundleFileName ((toYaml $application) | b64enc) -}}
+    {{- end -}}
+    {{- $kustomization := dict "apiVersion" "kustomize.config.k8s.io/v1beta1" "kind" "Kustomization" "resources" $resourceNames -}}
+    {{- printf "    %s/kustomization.yaml\t%s\n" $argoPath ((toYaml $kustomization) | b64enc) -}}
+    {{- if $.Values.catalog.argoBootstrap.enabled -}}
+      {{- $rootName := printf "%s-root" $cluster.name | trunc 63 | trimSuffix "-" -}}
+      {{- $rootMetadata := dict "name" $rootName "namespace" $delivery.namespace -}}
+      {{- $rootSource := dict "repoURL" $.Values.repository.url "targetRevision" $.Values.repository.revision "path" $argoPath -}}
+      {{- $rootDestination := dict "server" $delivery.controlPlaneServer "namespace" $delivery.namespace -}}
+      {{- $rootSpec := dict "project" $delivery.project "source" $rootSource "destination" $rootDestination -}}
+      {{- $rootManifest := dict "apiVersion" "argoproj.io/v1alpha1" "kind" "Application" "metadata" $rootMetadata "spec" $rootSpec -}}
+      {{- printf "    bootstrap/argocd/%s-root-application.yaml\t%s\n" $cluster.name ((toYaml $rootManifest) | b64enc) -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $fluxPath := printf "%s/flux/apps" $clusterPath -}}
+    {{- if $bundleEnabled -}}
+      {{- $resourceName := printf "pa-%s" $cluster.name -}}
+      {{- $sourceName := printf "%s-source" $resourceName -}}
+      {{- $chartDelivery := dict "controller" "flux" "namespace" $delivery.namespace "interval" $delivery.interval -}}
+      {{- $chartCluster := dict "name" $cluster.name "server" $cluster.server "delivery" $chartDelivery -}}
+      {{- $chartValues := dict "enabled" true "clusters" (list $chartCluster) -}}
+      {{- if hasKey $bundle.values "preset" -}}
+        {{- $_ := set $chartValues "preset" $bundle.values.preset -}}
+      {{- end -}}
+      {{- if hasKey $bundle.values "catalog" -}}
+        {{- $_ := set $chartValues "catalog" $bundle.values.catalog -}}
+      {{- end -}}
+      {{- if hasKey $bundle.values "applications" -}}
+        {{- $_ := set $chartValues "applications" $bundle.values.applications -}}
+      {{- end -}}
+      {{- $releaseMetadata := dict "name" $resourceName "namespace" $delivery.namespace -}}
+      {{- if eq $bundle.source.type "git-helm" -}}
+        {{- $gitMetadata := dict "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $gitSpec := dict "interval" $delivery.interval "url" $bundle.source.url "ref" (dict "commit" $bundle.source.revision) -}}
+        {{- $gitRepository := dict "apiVersion" "source.toolkit.fluxcd.io/v1" "kind" "GitRepository" "metadata" $gitMetadata "spec" $gitSpec -}}
+        {{- $chartSource := dict "kind" "GitRepository" "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $chartSpec := dict "chart" $bundle.source.path "sourceRef" $chartSource -}}
+        {{- $chart := dict "spec" $chartSpec -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "values" $chartValues -}}
+        {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
+        {{- printf "    %s/%s-gitrepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $gitRepository) | b64enc) -}}
+        {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-gitrepository.yaml" $resourceName) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-helmrelease.yaml" $resourceName) -}}
+      {{- else if eq $bundle.source.type "helm-http" -}}
+        {{- $repoMetadata := dict "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $repoSpec := dict "interval" $delivery.interval "url" $bundle.source.url -}}
+        {{- $helmRepository := dict "apiVersion" "source.toolkit.fluxcd.io/v1" "kind" "HelmRepository" "metadata" $repoMetadata "spec" $repoSpec -}}
+        {{- $chartSource := dict "kind" "HelmRepository" "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $chartSpec := dict "chart" $bundle.source.chart "version" $bundle.source.version "sourceRef" $chartSource -}}
+        {{- $chart := dict "spec" $chartSpec -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "values" $chartValues -}}
+        {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
+        {{- printf "    %s/%s-helmrepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRepository) | b64enc) -}}
+        {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-helmrepository.yaml" $resourceName) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-helmrelease.yaml" $resourceName) -}}
+      {{- else -}}
+        {{- $ociMetadata := dict "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $ociSpec := dict "interval" $delivery.interval "provider" "generic" "url" $bundle.source.url "ref" (dict "digest" $bundle.source.digest) "layerSelector" (dict "mediaType" "application/vnd.cncf.helm.chart.content.v1.tar+gzip" "operation" "copy") -}}
+        {{- $ociRepository := dict "apiVersion" "source.toolkit.fluxcd.io/v1" "kind" "OCIRepository" "metadata" $ociMetadata "spec" $ociSpec -}}
+        {{- $chartRef := dict "kind" "OCIRepository" "name" $sourceName "namespace" $delivery.namespace -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chartRef" $chartRef "values" $chartValues -}}
+        {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
+        {{- printf "    %s/%s-ocirepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $ociRepository) | b64enc) -}}
+        {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-ocirepository.yaml" $resourceName) -}}
+        {{- $resourceNames = append $resourceNames (printf "%s-helmrelease.yaml" $resourceName) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $kustomization := dict "apiVersion" "kustomize.config.k8s.io/v1beta1" "kind" "Kustomization" "resources" $resourceNames -}}
+    {{- printf "    %s/kustomization.yaml\t%s\n" $fluxPath ((toYaml $kustomization) | b64enc) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

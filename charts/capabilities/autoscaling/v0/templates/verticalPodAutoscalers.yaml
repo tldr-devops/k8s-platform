@@ -1,0 +1,12 @@
+{{- range $name, $cfg := .Values.verticalPodAutoscalers }}
+{{- $spec := deepCopy $cfg.spec }}
+{{- if not (hasKey $spec "updatePolicy") }}{{ $_ := set $spec "updatePolicy" (dict "updateMode" $.Values.global.platform.autoscaling.vpaMode) }}{{ end }}
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}

@@ -1,0 +1,8 @@
+# Ignore vendor files and scripts when packaging
+vendor/
+scripts/
+*.py
+*.sh
+*.bak
+*.test
+.helmignore*

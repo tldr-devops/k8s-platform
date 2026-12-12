@@ -1,0 +1,166 @@
+{{- if .Values.features.authentik.enabled -}}
+{{- $identity := .Values.global.platform.identity -}}
+{{- $oidc := $identity.argocd -}}
+{{- $namespace := default .Release.Namespace .Values.authentik.namespaceOverride -}}
+{{- if not (has .Values.blueprint.configMapName .Values.authentik.blueprints.configMaps) }}
+{{- fail "authentik.blueprints.configMaps must contain blueprint.configMapName" }}
+{{- end -}}
+{{- if $identity.enabled -}}
+{{- if or (not (hasPrefix "https://" $identity.baseURL)) (not (hasPrefix "https://" $oidc.url)) }}
+{{- fail "Authentik SSO requires HTTPS global.platform.identity.baseURL and identity.argocd.url" }}
+{{- end -}}
+{{- range $url := list $identity.baseURL $oidc.url -}}
+{{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" $url) }}{{ fail "Managed SSO URLs must be HTTPS origins with no path prefix, query or fragment" }}{{ end -}}
+{{- end -}}
+{{- if ne $namespace $identity.namespace }}{{ fail "authentik.namespaceOverride must match global.platform.identity.namespace" }}{{ end -}}
+{{- if eq $oidc.adminsGroup $oidc.viewersGroup }}{{ fail "Argo administrator and viewer groups must differ" }}{{ end -}}
+{{- $expectedIssuer := printf "%s/application/o/%s/" (trimSuffix "/" $identity.baseURL) $oidc.applicationSlug -}}
+{{- if and $identity.issuerURL (ne $identity.issuerURL $expectedIssuer) }}{{ fail "Managed Authentik blueprint uses per-provider issuer; identity.issuerURL must match baseURL/application/o/applicationSlug/" }}{{ end -}}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.blueprint.configMapName | quote }}
+  namespace: {{ $namespace | quote }}
+  labels:
+    app.kubernetes.io/name: authentik-applications
+    app.kubernetes.io/part-of: k8s-platform
+    app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+{{- if not $identity.enabled }}
+data: {}
+{{- else }}
+data:
+  argocd.yaml: |
+    version: 1
+    metadata:
+      name: Platform - Argo CD OIDC
+      labels:
+        blueprints.goauthentik.io/instantiate: "true"
+    entries:
+      - model: authentik_core.group
+        id: argocd-admins
+        identifiers:
+          name: {{ $oidc.adminsGroup | quote }}
+        attrs:
+          is_superuser: false
+      - model: authentik_core.group
+        id: argocd-viewers
+        identifiers:
+          name: {{ $oidc.viewersGroup | quote }}
+        attrs:
+          is_superuser: false
+      - model: authentik_flows.flow
+        id: authorization-flow
+        identifiers:
+          slug: platform-argocd-authorization
+        attrs:
+          name: Platform Argo CD authorization
+          title: Authorize Argo CD
+          designation: authorization
+          authentication: require_authenticated
+      {{- if .Values.blueprint.requireMFA }}
+      - model: authentik_stages_authenticator_totp.authenticatortotpstage
+        id: mfa-enroll-totp
+        identifiers:
+          name: platform-mfa-enroll-totp
+        attrs:
+          digits: '6'
+      - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+        id: mfa-enroll-webauthn
+        identifiers:
+          name: platform-mfa-enroll-webauthn
+        attrs:
+          user_verification: required
+      - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+        identifiers:
+          name: default-authentication-mfa-validation
+        attrs:
+          not_configured_action: configure
+          device_classes: [totp, webauthn]
+          configuration_stages:
+            - !KeyOf mfa-enroll-totp
+            - !KeyOf mfa-enroll-webauthn
+          last_auth_threshold: seconds=0
+          webauthn_user_verification: required
+      - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+        id: mfa
+        identifiers:
+          name: platform-argocd-mfa
+        attrs:
+          not_configured_action: deny
+          device_classes: [totp, webauthn]
+          last_auth_threshold: seconds=0
+          webauthn_user_verification: required
+      - model: authentik_flows.flowstagebinding
+        identifiers:
+          target: !KeyOf authorization-flow
+          stage: !KeyOf mfa
+          order: 10
+      {{- end }}
+      - model: authentik_stages_consent.consentstage
+        id: consent
+        identifiers:
+          name: platform-argocd-consent
+        attrs:
+          mode: expiring
+      - model: authentik_flows.flowstagebinding
+        identifiers:
+          target: !KeyOf authorization-flow
+          stage: !KeyOf consent
+          order: 20
+      - model: authentik_providers_oauth2.scopemapping
+        id: groups-scope
+        identifiers:
+          name: platform-argocd-groups
+        attrs:
+          scope_name: groups
+          description: Argo CD platform groups
+          expression: |
+            allowed = {{ toJson (list $oidc.adminsGroup $oidc.viewersGroup) }}
+            return {"groups": list(request.user.ak_groups.filter(name__in=allowed).values_list("name", flat=True))}
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider
+        identifiers:
+          name: platform-argocd
+        attrs:
+          authorization_flow: !KeyOf authorization-flow
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          client_type: confidential
+          client_id: {{ $oidc.clientId | quote }}
+          client_secret: !Env {{ .Values.blueprint.clientSecretEnvironmentVariable }}
+          grant_types: [authorization_code]
+          redirect_uris:
+            - matching_mode: strict
+              url: {{ printf "%s/auth/callback" (trimSuffix "/" $oidc.url) | quote }}
+              redirect_uri_type: authorization
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, {{ .Values.blueprint.signingKeyName | quote }}]]
+          issuer_mode: per_provider
+          sub_mode: hashed_user_id
+          include_claims_in_id_token: true
+          access_code_validity: minutes=1
+          access_token_validity: minutes=15
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+            - !KeyOf groups-scope
+      - model: authentik_core.application
+        id: application
+        identifiers:
+          slug: {{ $oidc.applicationSlug | quote }}
+        attrs:
+          name: Argo CD
+          provider: !KeyOf provider
+          meta_launch_url: {{ trimSuffix "/" $oidc.url | quote }}
+          policy_engine_mode: any
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application
+          group: !KeyOf argocd-admins
+          order: 10
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf application
+          group: !KeyOf argocd-viewers
+          order: 20
+{{- end }}
+{{- end }}

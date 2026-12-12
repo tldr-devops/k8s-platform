@@ -1,0 +1,7 @@
+# Synthetic, non-deployable image reference. Replace it with a consumer-owned
+# image; this example deliberately contains no chart artifact digest.
+image:
+  repository: registry.example.invalid/platform/demo-web
+  tag: example-only
+replicas: 1
+port: 8080

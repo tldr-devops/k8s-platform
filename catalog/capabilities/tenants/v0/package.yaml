@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: tenants
+  version: 0.1.0
+spec:
+  chartPath: charts/capabilities/tenants/v0
+  status: unpublished
+  sourceOnly: true

@@ -1,0 +1,29 @@
+{{- if .Values.tenantPolicies.enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Name }}-tenant-safety
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: {{ .Values.global.platform.labels.prefix }}/tenant
+          operator: Exists
+  validations:
+    - expression: "!has(object.spec.hostNetwork) || !object.spec.hostNetwork"
+      message: Host networking is forbidden in enrolled tenants.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Name }}-tenant-safety
+spec:
+  policyName: {{ .Release.Name }}-tenant-safety
+  validationActions: [{{ .Values.tenantPolicies.action }}]
+{{- end }}

@@ -1,0 +1,5 @@
+# Resource names follow upstream; namespace references follow the release namespace.
+# Install cert-manager first. One operator installation per Kubernetes cluster.
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 512Mi}

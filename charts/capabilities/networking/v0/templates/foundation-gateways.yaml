@@ -1,0 +1,125 @@
+{{- if .Values.routing.enabled }}
+{{- $global := .Values.global.platform }}
+{{- $prefix := $global.labels.prefix }}
+{{- range $exposure, $gw := $global.network.gateways }}
+{{- if $gw.enabled }}
+{{- if and (eq $gw.driver "cilium") (ne $gw.serviceName (printf "cilium-gateway-%s" $gw.name)) }}{{ fail "Cilium serviceName must be cilium-gateway-<gateway.name>" }}{{ end }}
+{{- if and (eq $exposure "private") (eq $gw.serviceType "NodePort") }}{{ fail "Private Gateway must never expose a NodePort" }}{{ end }}
+{{- if and (eq $gw.driver "cilium") (eq $gw.serviceType "ClusterIP") }}{{ fail "CiliumGatewayClassConfig supports LoadBalancer/NodePort, not ClusterIP; use tailscale LB or envoyGateway for ClusterIP" }}{{ end }}
+{{- if and (eq $exposure "private") (eq $gw.serviceType "LoadBalancer") (ne $gw.loadBalancerClass "tailscale") (empty $gw.sourceRanges) }}{{ fail "A private LoadBalancer requires explicit sourceRanges and an internal LB configuration, or loadBalancerClass=tailscale" }}{{ end }}
+{{- if and (not $global.tls.enabled) (not $gw.httpEnabled) }}{{ fail "Enable TLS or explicitly enable HTTP for each gateway" }}{{ end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ $gw.className }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+spec:
+  controllerName: {{ ternary "io.cilium/gateway-controller" "gateway.envoyproxy.io/gatewayclass-controller" (eq $gw.driver "cilium") }}
+  parametersRef:
+    group: {{ ternary "cilium.io" "gateway.envoyproxy.io" (eq $gw.driver "cilium") }}
+    kind: {{ ternary "CiliumGatewayClassConfig" "EnvoyProxy" (eq $gw.driver "cilium") }}
+    name: {{ $gw.className }}
+    namespace: {{ $gw.namespace }}
+---
+{{- if eq $gw.driver "cilium" }}
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: {{ $gw.className }}
+  namespace: {{ $gw.namespace }}
+spec:
+  service:
+    type: {{ $gw.serviceType }}
+    {{- if eq $gw.serviceType "LoadBalancer" }}
+    allocateLoadBalancerNodePorts: false
+    {{- with $gw.loadBalancerClass }}
+    loadBalancerClass: {{ . | quote }}
+    {{- end }}
+    {{- with $gw.sourceRanges }}
+    loadBalancerSourceRanges: {{ toJson . }}
+    {{- end }}
+    {{- end }}
+{{- else }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: {{ $gw.className }}
+  namespace: {{ $gw.namespace }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: {{ $global.availability.replicas }}
+      envoyService:
+        name: {{ required "Set a stable Envoy gateway serviceName" $gw.serviceName }}
+        type: {{ $gw.serviceType }}
+        {{- if eq $gw.serviceType "LoadBalancer" }}
+        allocateLoadBalancerNodePorts: false
+        {{- with $gw.loadBalancerClass }}
+        loadBalancerClass: {{ . | quote }}
+        {{- end }}
+        {{- with $gw.sourceRanges }}
+        loadBalancerSourceRanges: {{ toJson . }}
+        {{- end }}
+        {{- end }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $gw.name }}
+  namespace: {{ $gw.namespace }}
+  labels:
+    {{- include "platform.labels" $ | nindent 4 }}
+    {{ $prefix }}/exposure: {{ $exposure }}
+spec:
+  gatewayClassName: {{ $gw.className }}
+  {{- with $gw.addresses }}
+  addresses: {{ toJson . }}
+  {{- end }}
+  {{- if or $gw.annotations (eq $exposure "private") }}
+  infrastructure:
+    annotations:
+      {{- if eq $exposure "private" }}
+      tailscale.com/hostname: {{ printf "%s-gateway-private" $.Values.global.clusterName | quote }}
+      {{- end }}
+      {{- with $gw.annotations }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+  {{- end }}
+  listeners:
+    {{- if $global.tls.enabled }}
+    - name: https
+      protocol: HTTPS
+      port: {{ $gw.port }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ index $global.tls (printf "%sSecretName" $exposure) | quote }}
+      allowedRoutes:
+        kinds: [{kind: HTTPRoute}]
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              {{ $prefix }}/gateway-{{ $exposure }}: "true"
+    {{- end }}
+    {{- if $gw.httpEnabled }}
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        kinds: [{kind: HTTPRoute}]
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              {{ $prefix }}/gateway-{{ $exposure }}: "true"
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

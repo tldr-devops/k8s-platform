@@ -1,0 +1,6 @@
+{{- if .Values.features.clickstack.enabled }}
+{{- $secrets := .Values.clickstack.clickstack.secrets }}
+{{- range $key := list "HYPERDX_API_KEY" "CLICKHOUSE_PASSWORD" "CLICKHOUSE_APP_PASSWORD" "MONGODB_PASSWORD" }}
+{{- $_ := required (printf "ClickStack requires %s via private values or a secret-aware controller" $key) (get $secrets $key) }}
+{{- end }}
+{{- end }}

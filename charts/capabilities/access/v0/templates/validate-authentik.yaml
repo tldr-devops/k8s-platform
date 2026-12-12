@@ -1,0 +1,6 @@
+{{- if .Values.features.authentik.enabled -}}
+{{- $a := .Values.authentik -}}
+{{- if $a.postgresql.enabled }}{{ fail "Authentik must use external PostgreSQL (CloudNativePG or managed PostgreSQL); bundled database disabled" }}{{ end -}}
+{{- if or $a.authentik.secret_key $a.authentik.postgresql.password }}{{ fail "Use authentik.authentik.existingSecret.secretName; do not pass passwords through Helm values" }}{{ end -}}
+{{- $_ := required "authentik.authentik.existingSecret.secretName is required" $a.authentik.existingSecret.secretName -}}
+{{- end -}}

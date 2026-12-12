@@ -1,0 +1,138 @@
+[
+  {
+    "repository": "https://aquasecurity.github.io/helm-charts",
+    "name": "trivy-operator"
+  },
+  {
+    "repository": "https://argoproj.github.io/argo-helm",
+    "name": "argo-cd"
+  },
+  {
+    "repository": "https://argoproj.github.io/argo-helm",
+    "name": "argo-rollouts"
+  },
+  {
+    "repository": "https://argoproj.github.io/argo-helm",
+    "name": "argo-workflows"
+  },
+  {
+    "repository": "https://bitnami.github.io/sealed-secrets",
+    "name": "sealed-secrets"
+  },
+  {
+    "repository": "https://charts.external-secrets.io",
+    "name": "external-secrets"
+  },
+  {
+    "repository": "https://charts.fairwinds.com/stable",
+    "name": "vpa"
+  },
+  {
+    "repository": "https://charts.goauthentik.io",
+    "name": "authentik"
+  },
+  {
+    "repository": "https://charts.rook.io/release",
+    "name": "rook-ceph"
+  },
+  {
+    "repository": "https://charts.rook.io/release",
+    "name": "rook-ceph-cluster"
+  },
+  {
+    "repository": "https://clickhouse.github.io/ClickStack-helm-charts",
+    "name": "clickstack"
+  },
+  {
+    "repository": "https://clickhouse.github.io/ClickStack-helm-charts",
+    "name": "clickstack-operators"
+  },
+  {
+    "repository": "https://cloudnative-pg.github.io/charts",
+    "name": "cloudnative-pg"
+  },
+  {
+    "repository": "https://cloudnative-pg.github.io/charts",
+    "name": "plugin-barman-cloud"
+  },
+  {
+    "repository": "https://fluxcd-community.github.io/helm-charts",
+    "name": "flux2"
+  },
+  {
+    "repository": "https://helm.altinity.com",
+    "name": "altinity-clickhouse-operator"
+  },
+  {
+    "repository": "https://helm.cilium.io",
+    "name": "cilium"
+  },
+  {
+    "repository": "https://helm.goharbor.io",
+    "name": "harbor"
+  },
+  {
+    "repository": "https://kedacore.github.io/charts",
+    "name": "keda"
+  },
+  {
+    "repository": "https://kubernetes-sigs.github.io/external-dns",
+    "name": "external-dns"
+  },
+  {
+    "repository": "https://kubernetes-sigs.github.io/metrics-server",
+    "name": "metrics-server"
+  },
+  {
+    "repository": "https://kyverno.github.io/kyverno",
+    "name": "kyverno"
+  },
+  {
+    "repository": "https://nats-io.github.io/k8s/helm/charts",
+    "name": "nats"
+  },
+  {
+    "repository": "https://oauth2-proxy.github.io/manifests",
+    "name": "oauth2-proxy"
+  },
+  {
+    "repository": "https://open-telemetry.github.io/opentelemetry-helm-charts",
+    "name": "opentelemetry-operator"
+  },
+  {
+    "repository": "https://openbao.github.io/openbao-helm",
+    "name": "openbao"
+  },
+  {
+    "repository": "https://percona.github.io/percona-helm-charts",
+    "name": "psmdb-operator"
+  },
+  {
+    "repository": "https://percona.github.io/percona-helm-charts",
+    "name": "pxc-operator"
+  },
+  {
+    "repository": "https://strimzi.io/charts",
+    "name": "strimzi-kafka-operator"
+  },
+  {
+    "repository": "https://valkey.io/valkey-helm",
+    "name": "valkey"
+  },
+  {
+    "repository": "https://vmware-tanzu.github.io/helm-charts",
+    "name": "velero"
+  },
+  {
+    "repository": "oci://docker.io/envoyproxy",
+    "name": "gateway-helm"
+  },
+  {
+    "repository": "oci://quay.io/jetstack/charts",
+    "name": "cert-manager"
+  },
+  {
+    "repository": "https://pkgs.tailscale.com/helmcharts",
+    "name": "tailscale-operator"
+  }
+]

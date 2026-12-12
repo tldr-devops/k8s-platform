@@ -1,0 +1,10 @@
+{{- range $name, $cfg := .Values.gateways }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

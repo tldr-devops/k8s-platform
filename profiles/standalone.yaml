@@ -1,0 +1,23 @@
+# Optional reusable overlay; no cluster endpoints or application instances.
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+    kyverno:
+      enabled: true
+secrets:
+  enabled: true
+  features:
+    externalSecrets:
+      enabled: true
+autoscaling:
+  enabled: true
+  features:
+    metricsServer:
+      enabled: true
+observability:
+  enabled: true
+  features:
+    opentelemetryOperator:
+      enabled: true

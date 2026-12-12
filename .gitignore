@@ -1,0 +1,9 @@
+charts/**/charts/
+.tools/
+dist/
+build/
+__pycache__/
+*.pyc
+*.private.yaml
+*.secret.yaml
+.kilo

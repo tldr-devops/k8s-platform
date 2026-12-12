@@ -1,0 +1,17 @@
+features:
+  authentik:
+    enabled: true
+authentik:
+  authentik:
+    existingSecret:
+      secretName: authentik-config
+  server:
+    route:
+      main:
+        enabled: true
+        hostnames:
+        - sso.example.invalid
+        parentRefs:
+        - name: public
+          namespace: networking
+          sectionName: https

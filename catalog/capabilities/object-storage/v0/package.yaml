@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Package
+metadata:
+  name: object-storage
+  version: 0.1.0
+spec:
+  chartPath: charts/capabilities/object-storage/v0
+  status: unpublished
+  sourceOnly: true

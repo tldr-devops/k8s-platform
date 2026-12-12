@@ -1,0 +1,9 @@
+# Pinned CRD installation toggles.
+# CRDs are cluster-scoped resources; they are not deleted on uninstall when using
+# helm.sh/resource-policy: keep (applied to all CRDs in this chart).
+# Upgrade CRDs explicitly before controllers; see docs/lifecycle.md.
+# Versions are fixed by the packaged vendor files in chart/files/; run scripts/update-gateway-crds.py to refresh.
+gatewayApi:
+  enabled: true
+envoyGateway:
+  enabled: false

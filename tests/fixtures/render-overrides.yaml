@@ -1,0 +1,63 @@
+observability:
+  clickstack:
+    clickstack:
+      clickstack:
+        secrets:
+          HYPERDX_API_KEY: fixture-only-not-a-secret
+          CLICKHOUSE_PASSWORD: fixture-only-not-a-secret
+          CLICKHOUSE_APP_PASSWORD: fixture-only-not-a-secret
+          MONGODB_PASSWORD: fixture-only-not-a-secret
+access:
+  oauth2Proxy:
+    oauth2Proxy:
+      config:
+        clientID: fixture
+        clientSecret: fixture-only-not-a-secret
+        cookieSecret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+        configFile: 'provider = "oidc"
+
+          oidc_issuer_url = "https://example.invalid"
+
+          email_domains = ["example.invalid"]
+
+          upstreams = ["static://200"]
+
+          '
+  authentik:
+    authentik:
+      authentik:
+        existingSecret:
+          secretName: fixture-authentik
+backup:
+  velero:
+    velero:
+      configuration:
+        backupStorageLocation: []
+        volumeSnapshotLocation: []
+      backupsEnabled: false
+      snapshotsEnabled: false
+storage:
+  rookCluster:
+    rookCluster:
+      cephClusterSpec:
+        storage:
+          useAllNodes: false
+          useAllDevices: false
+          nodes: []
+cache:
+  valkey:
+    valkey:
+      auth:
+        usersExistingSecret: fixture-valkey-users
+      sentinel:
+        existingSecret: fixture-valkey-sentinel
+networking:
+  externalDns:
+    global:
+      platform:
+        dns:
+          public:
+            enabled: true
+    externalDns:
+      domainFilters:
+      - example.invalid

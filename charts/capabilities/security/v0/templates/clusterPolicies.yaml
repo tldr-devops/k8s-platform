@@ -1,0 +1,9 @@
+{{- range $name, $cfg := .Values.clusterPolicies }}
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: {{ $name | quote }}
+spec:
+  {{- toYaml $cfg.spec | nindent 2 }}
+{{- end }}

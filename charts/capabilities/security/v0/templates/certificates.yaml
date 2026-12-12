@@ -1,0 +1,17 @@
+{{- range $name, $cfg := .Values.certificates }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+{{- $spec := deepCopy $cfg.spec }}
+{{- if not (hasKey $spec "issuerRef") }}
+{{- $_ := set $spec "issuerRef" (dict "name" (required "global.issuerName or spec.issuerRef is required" $.Values.global.issuerName) "kind" "ClusterIssuer" "group" "cert-manager.io") }}
+{{- end }}
+{{- if and (not (hasKey $spec "dnsNames")) (not (hasKey $spec "commonName")) (not (hasKey $spec "ipAddresses")) (not (hasKey $spec "uris")) }}
+{{- $_ := set $spec "dnsNames" (list (printf "%s.%s" $name $.Values.global.domain)) }}
+{{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}

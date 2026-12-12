@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["enabled", "preset", "catalog", "applications", "clusters"],
+  "properties": {
+    "enabled": { "type": "boolean" },
+    "preset": { "type": "string", "enum": ["", "minimal"] },
+    "catalog": {
+      "type": "object",
+      "required": ["gatewayCrdsGit", "otelCollectorHelmDaemonSet"],
+      "properties": {
+        "gatewayCrdsGit": {
+          "type": "object",
+          "required": ["enabled", "name", "namespace", "release", "source", "values"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+            "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+            "release": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+            "source": {
+              "type": "object",
+              "required": ["type", "url", "revision", "path"],
+              "properties": {
+                "type": { "const": "git-helm" },
+                "url": { "type": "string" },
+                "revision": { "anyOf": [{ "const": "" }, { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }] },
+                "path": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            "values": { "type": "object", "additionalProperties": true }
+          },
+          "additionalProperties": false
+        },
+        "otelCollectorHelmDaemonSet": {
+          "type": "object",
+          "required": ["enabled", "name", "namespace", "release", "source", "values"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+            "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+            "release": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+            "source": {
+              "type": "object",
+              "required": ["type", "url", "chart", "version", "repositoryType"],
+              "properties": {
+                "type": { "const": "helm" },
+                "url": { "type": "string" },
+                "chart": { "type": "string", "minLength": 1 },
+                "version": {
+                  "anyOf": [
+                    { "const": "" },
+                    { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" }
+                  ]
+                },
+                "repositoryType": { "const": "http" }
+              },
+              "additionalProperties": false
+            },
+            "values": {
+              "type": "object",
+              "required": ["mode"],
+              "properties": { "mode": { "const": "daemonset" } },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "applications": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/application" }
+      }
+    },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "server", "delivery"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 52 },
+          "server": { "type": "string", "pattern": "^https://[!-~]+$" },
+          "delivery": {
+            "type": "object",
+            "required": ["controller", "namespace"],
+            "properties": {
+              "controller": { "type": "string", "enum": ["argo", "flux"] },
+              "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+              "project": { "type": "string", "minLength": 1 },
+              "interval": { "type": "string", "pattern": "^[0-9]+[smh]$" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "definitions": {
+    "application": {
+      "type": "object",
+      "required": ["name", "namespace", "release", "source", "values"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+        "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "release": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 53 },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "url", "revision", "path"],
+              "properties": {
+                "type": { "const": "git" },
+                "url": { "type": "string", "minLength": 1 },
+                "revision": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+                "path": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "url", "revision", "path"],
+              "properties": {
+                "type": { "const": "git-helm" },
+                "url": { "type": "string", "minLength": 1 },
+                "revision": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+                "path": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "repositoryType", "url", "chart", "version"],
+              "properties": {
+                "type": { "const": "helm" },
+                "repositoryType": { "const": "http" },
+                "url": { "type": "string", "minLength": 1 },
+                "chart": { "type": "string", "minLength": 1 },
+                "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["type", "repositoryType", "url", "digest"],
+              "properties": {
+                "type": { "const": "helm" },
+                "repositoryType": { "const": "oci" },
+                "url": { "type": "string", "minLength": 1 },
+                "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "values": { "type": "object", "additionalProperties": true }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
