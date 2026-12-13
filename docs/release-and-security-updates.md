@@ -21,7 +21,7 @@ When the selected Git baseline contains no tracked `charts/` content, `scripts/v
 
 ### platform-apps source lines and release preparation
 
-The chart and catalog use `X/Y` directories (initially `0/1`). Every checked-in
+The chart uses `X/Y` directories (initially `0/1`). Every checked-in
 line remains supported by this workflow; this is not an SLA. The release manager
 prepares from the current target branch commit, using one of:
 
@@ -29,7 +29,6 @@ prepares from the current target branch commit, using one of:
 python3 scripts/platform-release.py --base origin/main --prepare patch --line 0/1 --summary 'Describe the compatible fix'
 python3 scripts/platform-release.py --base origin/main --prepare minor --line 0 --summary 'Describe the compatible feature'
 python3 scripts/platform-release.py --base origin/main --prepare major --summary 'Describe the breaking change and migration'
-python3 scripts/sync-catalog.py
 ```
 
 Apply a patch fix to the intended line before preparation. Minor copies the
@@ -47,8 +46,8 @@ stable-SemVer `patch`, `minor`, or `major` update in a YAML pin file under
 `charts/compositions/platform-apps/X/Y/production/`. Patch updates stay on that
 line. Minor and major updates must be on the latest eligible source line; the
 helper leaves that line unchanged, copies it through `platform-release.py`, and
-moves only Renovate's exact pin edit to the new line. It then synchronizes the
-catalog and runs the release/catalog checks. The version transition follows the
+moves only Renovate's exact pin edit to the new line. It then runs the release
+line checks. The version transition follows the
 Renovate update type as a candidate heuristic, not a compatibility assessment;
 maintainers must review the chart contract and edit the generated release
 summary before merge. Grouped/multiple updates, digests, replacements, other
@@ -104,7 +103,7 @@ The release maintainer prepares the update; the security reviewer handles materi
 
 1. Record the advisory IDs, check date and coverage, and the exact direct and transitive components affected or newly resolved. Record canonical upstream source, chart name and version, and the selected artifact (OCI manifest or exact archive); for vendored source, record its immutable revision and identify any release binary separately. Compare against authenticated upstream digests or verify a signature or attestation against the expected publisher identity and artifact. If no authoritative digest or verifiable provenance is available, record a strong first-fetch hash and the evidence gap: it can detect later differences, not authenticate the first fetch. Investigate mismatches; do not replace expected hashes silently. A Helm `Chart.lock` records dependency resolution metadata, not hashes of downloaded archives or the images they render.
 2. Check applicable upstream or ecosystem advisories and fixed versions. Render the affected chart and its parents with defaults and representative enabled features and consumer overrides. Inventory actual images, including controllers, init containers, and hooks; resolve their platform-specific digest where relevant. Check the affected component, version, platform, and whether the vulnerable feature or path is present, enabled, or exposed in the effective configuration. Record the rationale for non-applicability, mitigations, or remaining uncertainty. A disabled default does not make an opt-in path safe, and missing advisory coverage is not a clean result. Choose a verified fixed artifact where practical; escalate unresolved applicable high or critical findings rather than treating them as cleared.
-3. Update the versioned chart root (`charts/<domain>/<package>/vN`), affected values and schemas, tests, and docs together. Run `make refresh` on an approved build runner with reviewed inputs. `scripts/version-charts.py` compares against `origin/main` by default, updates local `file://` pins, applies patch bumps where needed, and refreshes source-only package records. Review both passes of version propagation and lock resolution, including affected local parents and vendor changes. Commit actual Helm-generated `Chart.lock` files with the reviewed changes; do not hand-edit or fabricate locks.
+3. Update the versioned chart root (`charts/<domain>/<package>/vN`), affected values and schemas, tests, and docs together. Run `make refresh` on an approved build runner with reviewed inputs. `scripts/version-charts.py` compares against `origin/main` by default, updates local `file://` pins, and applies patch bumps where needed. Review both passes of version propagation and lock resolution, including affected local parents and chart-owned upstream source files. Commit actual Helm-generated `Chart.lock` files with the reviewed changes; do not hand-edit or fabricate locks.
 4. Require strict lock/build checks on the exact SHA intended for release, with committed, unchanged locks and no silent dependency update. Require successful CI for that same SHA, not an earlier PR head or bootstrap run. Check lint, representative render and schema results, and relevant integration/upgrade tests; record what did not run. Resolve/fetch separately from execution where practical, and keep untrusted PR validation away from publication credentials.
 
 **Lock verification note:** `scripts/check-locks.sh` verifies that `Chart.lock` files are Git-tracked, nonempty, and unchanged from `HEAD`. Untracked lock files in a working tree do not satisfy this release gate; verify the committed locks on the exact SHA intended for release.

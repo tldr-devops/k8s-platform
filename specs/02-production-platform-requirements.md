@@ -177,7 +177,7 @@ All requirements below are **Proposed**. Priority indicates review order, not an
 - **Responsibility:** Consumer platform operator configures schedules/ObjectStores and tests restores; organization approves RPO/RTO/retention.
 - **Priority:** High.
 - **Acceptance scenarios:** (1) `backup.retention: 30d` is treated only as the current shared template default, not an approved production target. (2) Consumer configures a real backend and Secret references separately. (3) A restore result is checked against organization-approved recovery objectives.
-- **Evidence status:** `described` for template values and provider-specific requirements; `not checked` for backup/restore. `values/common.yaml` has `backup.required: true`, `retention: 30d`, and `storageLocation: default`. Relates to FR-12.
+- **Evidence status:** `described` for template values and provider-specific requirements; `not checked` for backup/restore. `scripts/contracts/global.values.yaml` has `backup.required: true`, `retention: 30d`, and `storageLocation: default`. Relates to FR-12.
 
 #### PR-18 — Maintain provider-specific restore procedures
 
@@ -323,7 +323,7 @@ The production requirements inherit ASM-01–ASM-06 from [the architecture overv
 | PR-04 | `docs/authentication.md`, `tests/test_auth_render.py` | Local render tests only; no live login/MFA. |
 | PR-05 | `docs/security.md`, `charts/capabilities/tenants/v0/README.md` | Consumer break-glass procedure is not supplied. |
 | PR-06 | `docs/security.md`, `.github/workflows/ci.yaml` | No data-plane test executed in this review. |
-| PR-07 | `docs/settings.md`, `schemas/global.schema.json` | Schema/render checks do not prove external route behavior. |
+| PR-07 | `docs/settings.md`, `scripts/contracts/global.schema.json` | Schema/render checks do not prove external route behavior. |
 | PR-08 | `docs/security.md` | No live egress policy test. |
 | PR-09 | `.github/workflows/publish.yaml`, `scripts/check-locks.sh`, `docs/release-and-security-updates.md` | Workflow definition only; no artifact was published or registry checked in this review. |
 | PR-10 | `.github/workflows/ci.yaml`, `.github/workflows/publish.yaml`, `docs/release-and-security-updates.md` | Branch/environment protection and named reviewers are external. |
@@ -331,14 +331,14 @@ The production requirements inherit ASM-01–ASM-06 from [the architecture overv
 | PR-12 | `docs/lifecycle.md`, composition READMEs, `.github/workflows/ci.yaml` | No general consumer rollout or hosted run checked. |
 | PR-13 | `docs/release-and-security-updates.md` | Consumer rollout was not observed. |
 | PR-14 | `README.md`, `docs/lifecycle.md`, composition READMEs | No live rollback/ownership handoff. |
-| PR-15 | `values/common.yaml`, `docs/catalog.md`, `.github/workflows/observability.yaml` | No SLO/production telemetry coverage. |
+| PR-15 | `scripts/contracts/global.values.yaml`, `docs/catalog.md`, `.github/workflows/observability.yaml` | No SLO/production telemetry coverage. |
 | PR-16 | `.github/workflows/observability.yaml` | OTLP ingestion test definition is not alert/escalation evidence. |
-| PR-17 | `values/common.yaml`, `docs/lifecycle.md` | No backup or restore run performed. |
+| PR-17 | `scripts/contracts/global.values.yaml`, `docs/lifecycle.md` | No backup or restore run performed. |
 | PR-18 | `docs/operator-selection.md`, `docs/lifecycle.md` | Provider selection is not provider-specific restore evidence. |
-| PR-19 | `profiles/minimal/single-node.yaml`, `docs/lifecycle.md` | No HA/failure-domain test. |
+| PR-19 | `tests/fixtures/bundles/minimal-single-node.yaml` (CI-only), `docs/lifecycle.md` | No HA/failure-domain test. |
 | PR-20 | `README.md`, `docs/lifecycle.md` | No DR or ownership transfer executed. |
 | PR-21 | No catalog source; consumer runbook is a gap | Organization/consumer-owned. |
-| PR-22 | `docs/security.md`, `docs/lifecycle.md`, `values/common.yaml` | Defaults are not capacity/cost guarantees. |
+| PR-22 | `docs/security.md`, `docs/lifecycle.md`, `scripts/contracts/global.values.yaml` | Defaults are not capacity/cost guarantees. |
 | PR-23 | `docs/security.md`, `tests/ci-security-admission.py` | Audit retention/compliance are external; API tests not run here. |
 | PR-24 | `Makefile`, `ci/README.md`, `.github/workflows/`, `ci/matrix.json` | Local `make validate` result only; no hosted/production result checked. |
 | PR-25 | `scripts/version-charts.py`, `.github/workflows/ci.yaml`, `docs/release-and-security-updates.md` | Version step is PR-only; branch protection/tag immutability are external. |

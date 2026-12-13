@@ -40,30 +40,33 @@ generator [README](charts/generators/gitops-repo/v0/README.md) and isolated
 chart tests (`bash tests/ci-gitops-generator.sh` and
 `bash tests/ci-platform-apps.sh`).
 
-## Reference profile (for manual chart adoption)
+## Chart-first adoption
 
-`profiles/minimal/values.yaml` is the canonical reference bundle enabling identity, delivery, networking, security baseline, secrets, databases, and autoscaling. Its overlays (`single-node.yaml`, `public-cloudflare.yaml`, `platform-apps/cilium-k0s.yaml`, `platform-apps/tailscale-operator.yaml`) are reference values, not installable releases. Copy and overlay per-chart sections with applicable `global` settings; keep controllers and stateful instances in separate release lifecycles. Controller selections in `platform-apps.catalog` are separate releases; stage operators and verify CRDs before applying their custom resources.
+Each chart owns its `Chart.yaml`, values, schema, documentation and any chart-
+specific examples under `charts/<domain>/<package>/<stream>`. There is no
+repository-wide installable values bundle: pass only that chart's values and
+the required `global` settings to each independent Helm release. Keep operators,
+CRDs and stateful instances in separate release lifecycles. The cross-chart YAML
+under `tests/fixtures` is synthetic test input, not a deployment profile.
 
-Other reference profiles:
-- `profiles/management` — Platform team control plane
-- `profiles/workload` — Tenant workload baseline
-- `profiles/standalone` — Single chart adoption without platform identity
-- `profiles/production` — Reusable overlay (3 replicas, 90d backup, Deny policies)
+`platform-apps` remains a separate opt-in composition for application recipes
+and native Argo CD/Flux resources; it is not a wrapper around the capability
+charts. Review its chart README and source/ownership caveats before adoption.
 
 ## Quick preview: render-only, no cluster
 
 ```sh
 make build
 chart=$(python3 scripts/chart_paths.py telemetry-agent)
-helm template demo "$chart" -f examples/telemetry-agent.yaml
+helm template demo "$chart" -f "$chart/examples/collector.yaml"
 ```
 
 Requires Python 3, `make`, Helm, and tracked chart locks. See the [release guide](docs/release-and-security-updates.md) for the lock contract.
 
 ## Validation & release
 
-- `make validate`: unit, catalog, common values, and Gateway API source checks
-- `make build`: build locked dependencies and lint the catalog
+- `make validate`: unit, chart metadata/discovery, common values, and Gateway API source checks
+- `make build`: build locked dependencies and lint discovered chart roots
 - `make render`: offline rendering for the configured Kubernetes matrix
 - Update chart SemVer, local parent pins, README, schema, and tests together
 - [Publishing and dependency maintenance](docs/release-and-security-updates.md)

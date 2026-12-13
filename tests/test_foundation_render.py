@@ -22,10 +22,10 @@ def merge(base, update):
             base[key] = copy.deepcopy(value)
     return base
 
-def profile(*extra):
+def bundle_values(*extra):
     value = {}
-    for file in ("values/common.yaml", "profiles/minimal/values.yaml",
-                 "profiles/minimal/single-node.yaml", "examples/minimal-consumer.values.yaml", *extra):
+    for file in ("scripts/contracts/global.values.yaml", "tests/fixtures/bundles/minimal.yaml",
+                 "tests/fixtures/bundles/minimal-single-node.yaml", "tests/fixtures/minimal-consumer.values.yaml", *extra):
         merge(value, yaml.safe_load((ROOT / file).read_text()))
     return value
 
@@ -44,18 +44,18 @@ class FoundationRender(unittest.TestCase):
         return [d for d in yaml.safe_load_all(result.stdout) if d]
 
     def networking(self, source=None):
-        source = source or profile()
+        source = source or bundle_values()
         return {"global": source["global"], **source["networking"]}
 
-    def test_minimal_profile_disables_public_gateway_and_keeps_private(self):
-        gateways = profile()["global"]["platform"]["network"]["gateways"]
+    def test_minimal_bundle_fixture_disables_public_gateway_and_keeps_private(self):
+        gateways = bundle_values()["global"]["platform"]["network"]["gateways"]
         self.assertTrue(gateways["private"]["enabled"])
         self.assertFalse(gateways["public"]["enabled"])
-        public = profile("profiles/minimal/public-cloudflare.yaml")["global"]["platform"]["network"]["gateways"]["public"]
+        public = bundle_values("tests/fixtures/bundles/minimal-public-cloudflare.yaml")["global"]["platform"]["network"]["gateways"]["public"]
         self.assertTrue(public["enabled"])
         self.assertEqual(public["driver"], "envoyGateway")
         self.assertEqual(public["serviceType"], "ClusterIP")
-        overlay = profile("profiles/minimal/public-cloudflare.yaml")
+        overlay = bundle_values("tests/fixtures/bundles/minimal-public-cloudflare.yaml")
         self.assertTrue(overlay["networking"]["routing"]["publicEnabled"])
 
     def test_standalone_networking_is_private_without_public_opt_in(self):
@@ -66,7 +66,7 @@ class FoundationRender(unittest.TestCase):
         chart_values = yaml.safe_load(
             (resolve_chart("networking") / "values.yaml").read_text())
         self.assertFalse(chart_values["routing"]["publicEnabled"])
-        common = yaml.safe_load((ROOT / "values/common.yaml").read_text())["global"]
+        common = yaml.safe_load((ROOT / "scripts/contracts/global.values.yaml").read_text())["global"]
         self.assertTrue(common["platform"]["network"]["gateways"]["public"]["enabled"])
         value = {"global": copy.deepcopy(common), "routing": {"enabled": True}}
         docs = self.render("networking", value)
@@ -137,7 +137,7 @@ class FoundationRender(unittest.TestCase):
         self.assertIn("OIDC routes require TLS", self.render("networking", value, fails=True))
 
     def test_cloudflare_overlay_does_not_create_public_lb(self):
-        source = profile("profiles/minimal/public-cloudflare.yaml")
+        source = bundle_values("tests/fixtures/bundles/minimal-public-cloudflare.yaml")
         value = self.networking(source)
         value["features"]["envoyGateway"]["enabled"] = False # controller separately reconciled
         docs = self.render("networking", value)
@@ -212,10 +212,10 @@ class FoundationRender(unittest.TestCase):
         # runtime ServiceAccount, foundation policies); upstream Authentik
         # Deployments come from the platform-apps catalog.authentik recipe,
         # whose rendered Deployment mounts are a live-chart check, not this
-        # offline render. The former minimal-profile PostgreSQL TLS values
+        # offline render. The former cross-chart fixture's PostgreSQL TLS values
         # are preserved verbatim in the minimal-authentik preset and asserted
         # here as values (CA-only volume projection, secretKeyRef password).
-        source = profile()
+        source = bundle_values()
         docs = self.render("access", {"global": source["global"], **source["access"]})
         self.assertFalse(any(d["kind"] in ("Deployment", "StatefulSet", "Secret") for d in docs))
         self.assertEqual({d["kind"] for d in docs},
@@ -249,9 +249,9 @@ class FoundationRender(unittest.TestCase):
     def test_minimal_authentik_postgresql_is_a_separate_pinned_instance_source(self):
         source = {}
         for path in (
-            "values/common.yaml",
-            "profiles/minimal/values.yaml",
-            "examples/minimal-consumer.values.yaml",
+            "scripts/contracts/global.values.yaml",
+            "tests/fixtures/bundles/minimal.yaml",
+            "tests/fixtures/minimal-consumer.values.yaml",
         ):
             merge(source, yaml.safe_load((ROOT / path).read_text()))
 
@@ -276,10 +276,10 @@ class FoundationRender(unittest.TestCase):
                          "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie")
         self.assertEqual(defaults["defaults"]["postgresql"]["storage"], "20Gi")
 
-        def render_instance(profile_values):
-            values = copy.deepcopy(profile_values["postgresql"])
+        def render_instance(bundle):
+            values = copy.deepcopy(bundle["postgresql"])
             self.assertTrue(values.pop("enabled"))
-            return self.render("postgresql", {"global": profile_values["global"], **values})
+            return self.render("postgresql", {"global": bundle["global"], **values})
 
         def assert_backup_and_storage(docs, instances, sync_replicas):
             cluster = next(d for d in docs if d["kind"] == "Cluster")
@@ -319,7 +319,7 @@ class FoundationRender(unittest.TestCase):
         self.assertTrue(ha_cluster["spec"]["enablePDB"])
 
         single = copy.deepcopy(source)
-        merge(single, yaml.safe_load((ROOT / "profiles/minimal/single-node.yaml").read_text()))
+        merge(single, yaml.safe_load((ROOT / "tests/fixtures/bundles/minimal-single-node.yaml").read_text()))
         single_docs = render_instance(single)
         assert_backup_and_storage(single_docs, instances=1, sync_replicas=0)
         single_cluster = next(d for d in single_docs if d["kind"] == "Cluster")

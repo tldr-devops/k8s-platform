@@ -1,23 +1,14 @@
-import copy, json, unittest, pathlib, re, sys, shutil, tempfile
+import json, unittest, pathlib, re, sys, shutil, tempfile
 import yaml
 from jsonschema import Draft7Validator
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHARTS = ROOT / "charts"
-MINIMAL_PROFILES = ROOT / "profiles" / "minimal"
 sys.path.insert(0,str(ROOT/"scripts"))
 import chart_paths
 from chart_paths import EXPECTED_NAMES, baseline_chart_index, build_index, resolve_chart, resolve_dependency
 def read(p): return yaml.safe_load(p.read_text())
-def merge_profile(base, update):
-    result = copy.deepcopy(base)
-    for key, value in update.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = merge_profile(result[key], value)
-        else:
-            result[key] = copy.deepcopy(value)
-    return result
 CHART_PATHS = build_index(CHARTS)
-class Catalog(unittest.TestCase):
+class ChartIndex(unittest.TestCase):
     def test_chart_metadata_and_schema(self):
         self.assertEqual(set(CHART_PATHS),EXPECTED_NAMES)
         self.assertEqual(len(CHART_PATHS),23)
@@ -39,7 +30,10 @@ class Catalog(unittest.TestCase):
     def test_messaging_source_package_is_retired(self):
         self.assertNotIn("messaging", CHART_PATHS)
         self.assertFalse((CHARTS / "capabilities" / "messaging").exists())
-        self.assertFalse((ROOT / "catalog" / "capabilities" / "messaging").exists())
+    def test_legacy_root_artifact_directories_are_removed(self):
+        for name in ("catalog", "examples", "integrations", "profiles", "schemas", "values", "vendor"):
+            with self.subTest(directory=name):
+                self.assertFalse((ROOT / name).exists())
     def test_dependencies(self):
         graph={name:[] for name in CHART_PATHS}
         local_edges=0
@@ -76,7 +70,7 @@ class Catalog(unittest.TestCase):
         root = resolve_chart("telemetry-agent", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.1")
+        self.assertEqual(chart["version"], "0.1.2")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         self.assertNotIn("helpers", schema["properties"])
@@ -101,7 +95,7 @@ class Catalog(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "3.0.1")
+        self.assertEqual(chart["version"], "3.0.2")
         self.assertNotIn("appVersion", chart)
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
@@ -124,7 +118,7 @@ class Catalog(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.1")
+        self.assertEqual(chart["version"], "0.1.2")
         dependencies = chart.get("dependencies", [])
         self.assertEqual([dep["name"] for dep in dependencies], ["helpers", "gateway-helm"])
         envoy = dependencies[1]
@@ -246,16 +240,16 @@ class Catalog(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "CI must wait for operators before backend and agent releases")
         self.assertIn("helm('platform-telemetry', 'telemetry-agent'", ci)
 
-    def test_reference_profiles_select_opentelemetry_operator_from_platform_apps(self):
+    def test_bundle_fixtures_select_opentelemetry_operator_from_platform_apps(self):
         for name in ("management", "workload", "standalone"):
-            profile = read(ROOT / "profiles" / f"{name}.yaml")
-            self.assertNotIn("opentelemetryOperator", profile["observability"].get("features", {}))
-            self.assertNotIn("telemetryAgent", profile["observability"])
-            self.assertTrue(profile["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
-        integration = read(ROOT / "integrations" / "values.example.yaml")
-        self.assertNotIn("observability", integration)
-        self.assertTrue(integration["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
-        agent = integration["telemetry-agent"]
+            bundle = read(ROOT / "tests/fixtures/bundles" / f"{name}.yaml")
+            self.assertNotIn("opentelemetryOperator", bundle["observability"].get("features", {}))
+            self.assertNotIn("telemetryAgent", bundle["observability"])
+            self.assertTrue(bundle["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
+        fixture = read(ROOT / "tests/fixtures/render-bundle.yaml")
+        self.assertNotIn("observability", fixture)
+        self.assertTrue(fixture["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
+        agent = fixture["telemetry-agent"]
         self.assertTrue(agent["enabled"])
         self.assertEqual(agent["agent"], {
             "enabled": True,
@@ -298,7 +292,6 @@ class Catalog(unittest.TestCase):
     def test_connectivity_wrapper_is_retired(self):
         self.assertNotIn("connectivity",CHART_PATHS)
         self.assertFalse((ROOT/"charts/capabilities/connectivity").exists())
-        self.assertFalse((ROOT/"catalog/capabilities/connectivity").exists())
     def test_no_runtime(self):
         self.assertFalse((ROOT/"scripts/platformctl.py").exists())
         self.assertNotIn("platform", CHART_PATHS)

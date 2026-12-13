@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -38,6 +39,64 @@ class PlatformReleaseTests(unittest.TestCase):
         for bad in ('', '## platform-apps 0.1.8\n', section + section):
             with self.assertRaises(ValueError):
                 release.release_notes(bad, (0, 1, 8))
+
+    def replay_initial_history(self, patches=(0, 1), *, parents='c2 c1', merge_diff=b'',
+                               stale_note=False, rewrite=False):
+        line = (0, 1)
+        initial = '## platform-apps 0.1.0\n\n- Initial release\n'
+        latest = f'## platform-apps 0.1.{patches[1]}\n\n- Patch release\n'
+        notes = {
+            'c1': initial,
+            'c2': (initial.replace('Initial release', 'Rewritten release') if rewrite else initial)
+            + '\n' + latest,
+        }
+        snapshots = {}
+        for commit, number in zip(('c1', 'c2'), patches):
+            version = (*line, number)
+            snapshots[commit] = ({line: version}, {line: {
+                'Chart.yaml': f'name: platform-apps\nversion: {release.text(version)}\n'.encode(),
+                'values.yaml': commit.encode(),
+            }})
+
+        def fake_git(*args):
+            if args[0] == 'rev-list':
+                return {'HEAD': parents, 'c2': 'c2 c1', 'c1': 'c1 base'}.get(args[-1], args[-1]).encode()
+            if args[0] == 'diff':
+                return merge_diff
+            if args[0] == 'ls-tree':
+                return b'100644 blob note' if not stale_note or args[2] != 'c1' else b''
+            commit, path = args[1].split(':', 1)
+            if path == 'CHANGELOG.md':
+                return notes[commit].encode()
+            version = tuple(map(int, Path(path).stem.split('.')))
+            return release.release_notes(notes[commit], version).encode()
+
+        with patch.object(release, 'git', side_effect=fake_git), patch.object(
+            release, 'snapshot', side_effect=snapshots.__getitem__
+        ):
+            return release.bootstrap_baseline('base')
+
+    def test_initial_history_replays_before_current_candidate(self):
+        for parents in ('c2 c1', 'merge base c2'):
+            with self.subTest(parents=parents):
+                versions, _, _, released = self.replay_initial_history(parents=parents)
+                self.assertEqual(versions, {(0, 1): (0, 1, 1)})
+                self.assertEqual(released, {(0, 1, 0), (0, 1, 1)})
+                release.check_transition(versions, {(0, 1): (0, 1, 2)}, {(0, 1)})
+                with self.assertRaisesRegex(ValueError, '0.1.2'):
+                    release.check_transition(versions, {(0, 1): (0, 1, 3)}, {(0, 1)})
+
+    def test_initial_history_rejects_unverified_transitions(self):
+        for options, message in (
+            ({'patches': (1, 2)}, 'First platform-apps release must be 0.1.0'),
+            ({'patches': (0, 2)}, 'must have version 0.1.1'),
+            ({'stale_note': True}, 'missing or stale committed release note'),
+            ({'rewrite': True}, 'Cannot rewrite release history'),
+            ({'parents': 'merge base c2', 'merge_diff': b'changed'}, 'must be linear'),
+            ({'parents': 'other'}, 'must be linear'),
+        ):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                self.replay_initial_history(**options)
 
     def test_native_ranges_and_unreviewed_bundles_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

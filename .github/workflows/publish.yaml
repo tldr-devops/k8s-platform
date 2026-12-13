@@ -49,9 +49,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           count=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yaml --commit "$GITHUB_SHA" --status success --json databaseId --jq 'length')
-          test "$count" -gt 0 || { echo 'Catalog validation must succeed at this exact commit' >&2; exit 1; }
+          test "$count" -gt 0 || { echo 'Chart validation must succeed at this exact commit' >&2; exit 1; }
       - run: bash scripts/check-locks.sh
-      - run: python3 scripts/sync-catalog.py --check
       - run: bash scripts/build-charts.sh && bash scripts/check-locks.sh && bash tests/render.sh --quick
       - run: python -m unittest discover -s tests -v
       - name: Validate chart input and package selected chart

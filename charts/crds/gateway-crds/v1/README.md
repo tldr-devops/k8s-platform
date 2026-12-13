@@ -4,16 +4,16 @@ Pinned Gateway API and Envoy Gateway CRDs for cluster-scoped installation via He
 
 ## Overview
 
-This chart packages the pinned Gateway API (standard channel) and Envoy Gateway CRDs from `vendor/` so they can be installed through a Helm release rather than applied directly via CI. This enables GitOps consumers to manage CRD lifecycle through their delivery pipeline.
+This chart packages the pinned Gateway API (standard channel) and Envoy Gateway CRDs from its chart-owned `files/` source set so they can be installed through a Helm release rather than applied directly via CI. Upstream source metadata and licenses are kept alongside the owner under `sources/`.
 
 ## CRD Sources
 
 | Source | Version | Channel | File |
 |--------|---------|---------|------|
-| Gateway API | `v1.6.3` | Standard | `vendor/gateway-api/standard-install.yaml` |
-| Envoy Gateway | `1.10.0` | - | `vendor/envoy-gateway/*.yaml` |
+| Gateway API | `v1.6.3` | Standard | `files/standard-install.yaml` |
+| Envoy Gateway | `1.10.0` | - | `files/gateway.envoyproxy.io_*.yaml` |
 
-Versions are recorded in `vendor/*/source.json` with SHA-256 hashes for integrity verification. The chart bundles these exact files in `files/`; versions are not configurable via values.
+Versions and SHA-256 hashes are recorded in `sources/*/source.json` for integrity verification; upstream license texts are retained in the corresponding `sources/*/LICENSE` files. The chart bundles these exact CRD files in `files/`; versions are not configurable via values.
 
 ## Installation
 
@@ -44,7 +44,7 @@ helm upgrade --install gateway-crds charts/crds/gateway-crds/v1 \
 
 ## Upgrading CRDs
 
-1. Run `scripts/update-gateway-crds.py` to fetch new versions and update `vendor/` with verified hashes.
+1. Run `scripts/update-gateway-crds.py` to fetch new versions and update this chart's `files/` and `sources/` with verified hashes.
 2. Run `helm upgrade gateway-crds charts/crds/gateway-crds/v1` (no values changes needed).
 3. Wait for CRD `Established` condition before upgrading controllers.
 

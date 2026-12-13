@@ -16,7 +16,6 @@ C = R / "charts"
 sys.path.insert(0, str(R / "scripts"))
 from chart_paths import build_index, resolve_chart
 
-sync = importlib.import_module("sync-catalog")
 co = importlib.import_module("chart-order")
 PATHS = build_index(C)
 
@@ -160,9 +159,14 @@ def _make_empty_baseline_repo(temporary, chart_marker=False):
 
 
 class Contract(unittest.TestCase):
-    def test_shared_values_and_schema_generated(self):
-        for path, expected in sync.outputs().items():
-            self.assertEqual(path.read_text(), expected, str(path))
+    def test_shared_values_and_schema_are_synchronized(self):
+        result = subprocess.run(
+            [sys.executable, str(R / "scripts/sync-common.py"), "--check"],
+            cwd=R,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_defaults_are_opt_in(self):
         for name in ["postgresql", "kafka", "rabbitmq"]:
@@ -230,9 +234,9 @@ class Contract(unittest.TestCase):
                 "b": {"dependencies": [{"repository": "file://../a", "name": "a"}]},
             })
 
-    def test_profile_enables_actual_components(self):
+    def test_bundle_fixtures_enable_chart_components(self):
         for name in ["standalone", "management", "workload"]:
-            values = y(R / "profiles" / f"{name}.yaml")
+            values = y(R / "tests/fixtures/bundles" / f"{name}.yaml")
             self.assertTrue(any(
                 feature.get("enabled")
                 for value in values.values() if isinstance(value, dict)
@@ -272,7 +276,7 @@ class Contract(unittest.TestCase):
             self.assertIn("Chart version graph consistent", result.stdout)
 
             access = build_index(root / "charts")["access"] / "Chart.yaml"
-            access.write_text(access.read_text().replace("version: 0.1.1", "version: 0.1.2", 1))
+            access.write_text(access.read_text().replace("version: 0.1.2", "version: 0.1.3", 1))
             result = subprocess.run(
                 [sys.executable, "scripts/version-charts.py", "--base", "HEAD", "--check"],
                 cwd=root,
@@ -280,7 +284,7 @@ class Contract(unittest.TestCase):
                 capture_output=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("First-release version mismatch for access: expected 0.1.1, found 0.1.2", result.stderr)
+            self.assertIn("First-release version mismatch for access: expected 0.1.2, found 0.1.3", result.stderr)
 
     def test_versioning_accepts_explicitly_retired_source_roots_in_baseline(self):
         with tempfile.TemporaryDirectory() as temporary:

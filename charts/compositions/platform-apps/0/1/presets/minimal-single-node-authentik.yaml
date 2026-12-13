@@ -1,5 +1,5 @@
-# Optional platform-apps overlay: restore the former minimal single-node
-# Authentik topology (HEAD profiles/minimal/single-node.yaml access block)
+# Optional platform-apps overlay: set single-node Authentik controller
+# topology through the named catalog.authentik recipe
 # through the named catalog.authentik recipe: one server and one worker
 # replica, PDBs disabled. Apply after presets/minimal-authentik.yaml when a
 # single-node topology is selected; chart defaults stay passive.

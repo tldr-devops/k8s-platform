@@ -1,8 +1,8 @@
 # Common settings and defaults
 
-The source of truth is `values/common.yaml`; types are `schemas/global.schema.json`. Build-time scripts (`sync-common.py`) copy the contract into charts. At install time, normal Helm values apply: no separate generator, controller, or Python runtime is needed.
+The build-time source of the shared contract is `scripts/contracts/global.values.yaml`; its types are in `scripts/contracts/global.schema.json`. `scripts/sync-common.py` copies them into the owning charts. At install time, normal Helm values apply: no separate generator, controller, or Python runtime is needed.
 
-The catalog installs nothing by default. `profiles/minimal/values.yaml` enables a minimal set and the security baseline. The consumer's final values are applied last. Between independent releases, global values are not passed automatically: the GitOps adapter copies them into each release.
+Standalone charts remain independently configurable and do not install one another. There is no repository-wide release profile; pass each chart its own values and applicable `global` settings. The consumer's final values are applied last. Between independent releases, global values are not passed automatically: the GitOps adapter can copy explicitly supplied values into each release.
 
 ## What is really inherited
 
@@ -22,9 +22,9 @@ The catalog installs nothing by default. `profiles/minimal/values.yaml` enables 
 | Gateway private | Cilium, Tailscale LB; no NodePort | VPN/cluster; tailnet ACL/grants required |
 | Gateway public | separate Cilium LB; routes empty | IP/LB; NodePort and Cloudflare are separate overlays |
 | TLS | on, existing Secrets, separate private/public keys | Listeners; cert-manager mode creates Certificates |
-| DNS internal | off in catalog, on in minimal; TTL 30 | CoreDNS exact rewrite hostname → gateway Service |
+| DNS internal | off by default; TTL 30 | CoreDNS exact rewrite hostname → gateway Service |
 | DNS public | off | Explicit ExternalDNS; private routes without publication label |
-| SSO | off in catalog, on in minimal; Authentik | Real Argo OIDC/MFA/group RBAC adapter |
+| SSO | off by default; Authentik | Real Argo OIDC/MFA/group RBAC adapter |
 | Secrets | references; storeKind `ClusterSecretStore` | ESO; tenant developer does not get Store/Secret management |
 | Backup | required `true`; retention `30d` | PostgreSQL/Barman; destination/credentials set by the consumer |
 | Telemetry | off; OTLP http/protobuf | Application SDK env; endpoint/Secret refs also available to OTLP collector |
@@ -33,7 +33,7 @@ The catalog installs nothing by default. `profiles/minimal/values.yaml` enables 
 
 The Namespace/Service identity adapter values agree: `access/authentik-server`, `access/authentik-db-rw`, `argocd/argocd-server`. On rename, consistent upstream overrides, policies, and references are needed. A detected mismatch causes an error.
 
-In upstream charts, replicas, env, volumes, and other specifics are set in alias blocks such as `networking.envoyGateway`; delivery controllers now use the existing `platform-apps.catalog.argoCd`, `catalog.argoRollouts`, `catalog.argoWorkflows`, and `catalog.flux` recipes, while the `delivery` chart keeps only Argo identity ConfigMap data, Cilium policies, and optional WorkflowTemplate/CronWorkflow resources. The minimal profile's Argo controller settings are in `profiles/minimal/platform-apps/argocd.yaml` and `argocd-single-node.yaml`; the child-Application health customization stays with the delivery identity values. Authentik/OAuth2 Proxy upstream values live in the `platform-apps` `catalog.authentik`/`catalog.oauth2Proxy` recipes (former minimal Authentik values preserved in its `minimal-authentik` preset), while the `access` chart keeps only identity-specific blueprint/ServiceAccount/network resources. Cilium and ExternalDNS likewise live in the `platform-apps` `catalog.cilium`/`catalog.externalDns` recipes (former minimal k0s Cilium values preserved in `profiles/minimal/platform-apps/cilium-k0s.yaml`), while the `networking` chart keeps only Gateway/route/DNS templates plus the OCI Envoy Gateway subchart. An arbitrary third-party chart does not become compatible with our globals automatically. For new applications, use the official chart for the application (with a small values adapter where needed); the `applications` capability templates cover Jobs, CronJobs and StatefulSets rendered from values.
+In upstream charts, replicas, env, volumes, and other specifics are set in alias blocks such as `networking.envoyGateway`; delivery controllers use the `platform-apps.catalog.argoCd`, `catalog.argoRollouts`, `catalog.argoWorkflows`, and `catalog.flux` recipes, while the `delivery` chart keeps only Argo identity ConfigMap data, Cilium policies, and optional WorkflowTemplate/CronWorkflow resources. Child-Application health customization belongs with the delivery identity configuration. Authentik/OAuth2 Proxy upstream values live in the `platform-apps` `catalog.authentik`/`catalog.oauth2Proxy` recipes; the `access` chart keeps identity-specific blueprint/ServiceAccount/network resources. Cilium and ExternalDNS likewise live in the `platform-apps` `catalog.cilium`/`catalog.externalDns` recipes, while the `networking` chart keeps Gateway/route/DNS templates plus the OCI Envoy Gateway subchart. A cross-chart bundle is not shipped. An arbitrary third-party chart does not become compatible with our globals automatically. For new applications, use the official chart for the application (with a small values adapter where needed); the `applications` capability templates cover Jobs, CronJobs and StatefulSets rendered from values.
 
 The public DNS provider and domain filters are set in the `platform-apps` `catalog.externalDns` recipe values; enabling it requires explicit `domainFilters` and `labelFilter` matching the prefix/`dns-public=true` (enforced by the platform-apps validator). Global `dns.public.enabled` only permits marking public routes.
 
@@ -80,11 +80,11 @@ Standard node labels are scheduler/provider information, not values to override:
 | `platform.example.org.node-restriction.kubernetes.io/isolation` | Not assigned automatically | Trust/node pool when NodeRestriction is enabled |
 | `platform.example.org/dedicated` (taint) | None | Selector/affinity together with toleration |
 
-`scheduling.nodeSelector` selects existing labels. The label `security=trusted` without RBAC/admission/NodeRestriction does not create a boundary. If a tenant cannot use another pool, an additional admission policy for scheduling is needed. In this minimal base, hard isolation of untrusted tenants by node is not yet implemented.
+`scheduling.nodeSelector` selects existing labels. The label `security=trusted` without RBAC/admission/NodeRestriction does not create a boundary. If a tenant cannot use another pool, an additional admission policy for scheduling is needed. Hard isolation of untrusted tenants by node is not provided by the current charts.
 
 EKS Pod Identity/IRSA requires an IAM role/trust, association/ServiceAccount annotation, and allowed audience tokens. The strict workload baseline currently disallows projected ServiceAccount tokens. A separately considered profile is needed; do not globally weaken policy for all applications.
 
-NetworkPolicy does not isolate the host kernel and does not replace a separate cluster for hostile tenants. User namespaces are not VM isolation. Management/dev/prod in separate clusters are independent root releases and shared catalog versions, not shared credentials/root tokens.
+NetworkPolicy does not isolate the host kernel and does not replace a separate cluster for hostile tenants. User namespaces are not VM isolation. Management/dev/prod in separate clusters are independent root releases and shared chart versions, not shared credentials/root tokens.
 
 ## Kubernetes object labels
 

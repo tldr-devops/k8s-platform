@@ -3,13 +3,14 @@
 > Historical decision. For the current source layout and delivery model see [the catalog](../catalog.md).
 >
 > The inventory table below records the accepted plan at decision time; it is
-> not the current package list. The current catalog has 24 chart roots, with
+> not the current package list. The current catalog has 23 local chart roots, with
 > `platform-apps` as the sole application composition and `gitops-repo` as an
 > optional structure generator. Provider-specific composition charts were
 > retired; there is no native Helm umbrella or Crossplane composition.
 
 
-**Status:** Accepted; composition structure refined by [ADR-0003](0003-provider-specific-composition-charts.md) and helper package identity by [ADR-0004](0004-helpers-chart-identity.md).  
+**Status:** Accepted for role-based grouping. The historical inventory and top-level layout guidance are superseded by the chart-first layout described below. [ADR-0003](0003-provider-specific-composition-charts.md) and [ADR-0004](0004-helpers-chart-identity.md) record intermediate refinements.
+
 **Date:** 2026-11-30  
 **Deciders:** Repository maintainer
 
@@ -44,6 +45,16 @@ Keep the component and capability model. Provider compositions project native ca
 
 Preserve `vendor/` CRDs: chart deployments rely on those CRDs, and [CI installs the pinned Gateway API bundle](../../.github/workflows/ci.yaml#L76). Preserve `tests/fixtures/` and top-level `integrations/`; the latter is distinct from chart roots under `charts/integrations/`.
 
+### Current status after chart-first cleanup
+
+The subsequent platform-engineering adoption migration supersedes that earlier
+top-level layout guidance: the root package catalog, examples, integrations and
+profiles are retired; common contract inputs live under `scripts/contracts/`;
+the CRD payload remains chart-owned under `charts/crds/gateway-crds/`, with its
+source metadata and licenses beside the package. Cross-chart values and
+smoke-only overlays live under `tests/fixtures/`; they are not installable
+profiles. Runtime chart templates and tracked dependency locks are retained.
+
 The migration moved candidate information from `catalog/connectivity.yaml` to [the connectivity documentation](../connectivity.md) and removed the root `catalog/` and `validation/` directories and `VALIDATION.txt`. It also removed the obsolete root `MANIFEST.txt`, which was not an input to chart discovery. [The documentation catalog](../catalog.md) remains the role and domain index.
 
 ## Options considered
@@ -57,13 +68,13 @@ The migration moved candidate information from `catalog/connectivity.yaml` to [t
 ## Consequences
 
 - **Local dependencies and locks.** Resolve `file://` relative to the declaring chart root. The accepted plan used `platform` to reference `messaging`, which in turn referenced the RabbitMQ operator and instance; that source-only messaging package is now retired, while the Kafka/RabbitMQ instance roots and RabbitMQ operator remain separately deployable. The accepted helper path for `rabbitmq` is `file://../../../libraries/helpers`. Keep exact pins and regenerate and commit real Helm `Chart.lock` files for changed dependency declarations; do not hand-edit locks.
-- **Discovery.** Use bounded chart-root discovery for inventory, dependency ordering, lock checks, rendering, and packaging. Do not mistake vendored or built subcharts for package roots. The [catalog tests](../../tests/test_catalog.py) should enforce unique chart names, basename equality without the former helper exception, exact local pins, relative resolution, and an acyclic dependency graph. The [lock check](../../scripts/check-locks.sh) requires tracked, unchanged locks for charts with dependencies. At migration review, lock files were present locally but no tracked lock baseline was available. Local presence does not satisfy the committed-lock requirement or establish a passing strict validation run.
+- **Discovery.** Use bounded chart-root discovery for inventory, dependency ordering, lock checks, rendering, and packaging. Do not mistake vendored or built subcharts for package roots. The [catalog tests](../../tests/test_catalog.py) should enforce unique chart names, basename equality without the former helper exception, exact local pins, relative resolution, and an acyclic dependency graph. The [lock check](../../scripts/check-locks.sh) requires tracked, unchanged locks for charts with dependencies. The repository now tracks chart locks; their presence alone does not establish a passing strict validation run.
 - **Version history.** [`version-charts.py`](../../scripts/version-charts.py) accepts only chart roots in the current bounded layout and compares each identity with the same package in the selected Git baseline. It does not map historical flat paths or alternate role layouts; exact retired source roots are explicitly skipped in old baselines. Major-stream paths remain matched by identity within the same approved role/name root; a changed role/name root or missing non-retired identity requires explicit migration review. Apply SemVer per chart based on packaged content and compatibility, account for changed dependency metadata, and propagate changed child versions to local parent pins and locks. No blanket bump and no reissuing changed content at an existing OCI name/version.
 - **CI and publication.** Limit `.github/` migration to path and root-resolution updates. The [publish workflow](../../.github/workflows/publish.yaml#L42-L54) resolves the chart name to its nested root and targets the same `ghcr.io/<owner>/k8s-platform` prefix. Permissions, triggers, gates, and release authority are outside the migration scope.
 - **External consumers.** Stable names and OCI prefix do not preserve checkout paths. Future migrations must account for source-path consumers such as Argo Git source paths, Flux Git chart paths, CI scripts, and local Helm invocations. Communicate the old-to-new paths before consumers switch revisions; OCI consumers do not need a path change solely because a root moved.
 
 ## Migration review criteria
 
-- **Senior platform engineer:** The original migration review targeted 29 planned roots. Later catalog and composition decisions superseded that inventory; current discovery returns 24 roots (see [the catalog](../catalog.md) and `tests/test_catalog.py`).
+- **Senior platform engineer:** The original migration review targeted 29 planned roots. Later catalog and composition decisions superseded that inventory; current discovery returns 23 local roots (see [the catalog](../catalog.md) and `tests/test_catalog.py`).
 - **Middle technical writer:** Verify that the connectivity documentation retains the migrated candidate information, the catalog remains the role and domain index, and documentation links point to current roots. Document the new paths for source consumers.
 - **Senior QA engineer:** Verify ordering, release ownership, and persistent-service deletion safeguards for each composition against its own contract.

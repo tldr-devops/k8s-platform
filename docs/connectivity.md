@@ -7,7 +7,7 @@ Two independent optional connections are available:
 | Tailscale | Access to the **private Gateway** from the tailnet | Official `tailscale-operator` 1.104.7 through the guarded `catalog.tailscaleOperator` recipe in `platform-apps`, existing OAuth Secret, API proxy and IngressClass disabled |
 | cloudflared | Publishing selected routes of the **public Gateway** | Standalone `cloudflared` integration chart (`charts/integrations/cloudflared/v2026`): Deployment, tunnel configuration, CiliumNetworkPolicy, probes, PDB |
 
-No component is enabled by default. Public and private routes are not combined in one Gateway. Enabling VPN does not replace Authentik/OIDC and RBAC of applications. The minimal profile's opt-in `profiles/minimal/platform-apps/tailscale-operator.yaml` overlay enables Tailscale in the `connectivity` namespace; cloudflared stays disabled in the base minimal bundle and is enabled by the separate `public-cloudflare.yaml` overlay as a standalone release. The GitOps adapter places Tailscale in `connectivity` and the tunnel connector in `public-tunnels`. For direct Helm installation, also use separate releases and namespaces: privileged proxy pods and the public tunnel Secret must not share an access scope with tenant applications. There is no combined `connectivity` chart; install the Tailscale operator and the cloudflared connector as separate releases and review release ownership and CRDs before any cutover from a previously installed package.
+No component is enabled by default. Public and private routes are not combined in one Gateway. Enabling VPN does not replace Authentik/OIDC and RBAC of applications. There is no repository-wide connectivity profile: enable Tailscale in the `connectivity` namespace through the reviewed `platform-apps` recipe, and configure cloudflared through its separate chart values and release. The GitOps adapter places Tailscale in `connectivity` and the tunnel connector in `public-tunnels`. For direct Helm installation, also use separate releases and namespaces: privileged proxy pods and the public tunnel Secret must not share an access scope with tenant applications. There is no combined `connectivity` chart; install the Tailscale operator and the cloudflared connector as separate releases and review release ownership and CRDs before any cutover from a previously installed package.
 
 ## Implemented components
 
@@ -21,7 +21,11 @@ Tailscale proxy pods by default require privileged containers: this is a separat
 
 Do not create Funnel, Kubernetes API proxy, exit node, or advertisement of all Pod/Service CIDR for normal web UI access. Private access starts with a single Gateway Service. On a real cluster, separately verify the Cilium Gateway + Tailscale LoadBalancer pairing and the absence of public NodePort/LB for the private listener.
 
-Internal DNS returns the ClusterIP of the Gateway by default. The Tailscale LoadBalancer itself does not make these addresses and CoreDNS available to VPN clients. For your zone, you need a reachable resolver and split DNS; when accessing only the Gateway, set `global.platform.dns.internal.targets.private` to a resolvable tailnet DNS name. This name is for DNS rewrite, not an IP address. Connecting the ConfigMap to an existing CoreDNS is described in [the k0s adapter](../integrations/k0s/README.md). Public UDP/TCP 53 is not needed.
+Internal DNS returns the ClusterIP of the Gateway by default. The Tailscale LoadBalancer itself does not make these addresses and CoreDNS available to VPN clients. For your zone, you need a reachable resolver and split DNS; when accessing only the Gateway, set `global.platform.dns.internal.targets.private` to a resolvable tailnet DNS name. This name is for DNS rewrite, not an IP address. Public UDP/TCP 53 is not needed.
+
+### k0s and Cilium bootstrap
+
+The charts do not manage the k0s CNI bootstrap or its CoreDNS configuration. For the k0s+Cilium option, pair Cilium `1.20.5` with Gateway API `1.6.1` or newer and disable Cilium's `envoyConfig` API when Envoy Gateway owns that API. This repository pins Gateway API `v1.6.3` in the `gateway-crds` chart; install and verify those CRDs before the networking chart or dependent custom resources. The synthetic CoreDNS component-patch example is [`tests/fixtures/k0s/coredns-patches.yaml.example`](../tests/fixtures/k0s/coredns-patches.yaml.example). Component patches are an experimental k0s feature: validate the exact syntax against the exact k0s binary and distribution configuration before use.
 
 ### Cloudflare Tunnel
 
@@ -35,17 +39,17 @@ The tunnel and `credentials.json` are created in the Cloudflare account separate
 
 In local mode, origin uses HTTPS with certificate verification: `origin.serverName` sets the SNI, `origin.caSecretName` attaches a private CA. `httpHostHeader` preserves the route name for correct HTTPRoute selection. `noTLSVerify` is not available as a verification-off setting. For HTTP, explicit `origin.allowPlaintext: true` is required. In remote mode, origin transport and certificate verification are set by the Cloudflare configuration owner: local `origin` values do not overwrite the remote configuration.
 
-For tunnel-only publication, use `profiles/minimal/public-cloudflare.yaml`: a separate Envoy public data plane with a ClusterIP Service. The private Cilium/Tailscale Gateway remains separate. The mere installation of cloudflared does not close a previously created public IP/LB; when switching, verify the absence of a direct path to the origin.
+For tunnel-only publication, explicitly configure a separate Envoy public data plane with a ClusterIP Service. The private Cilium/Tailscale Gateway remains separate. No ready-to-install public-cloudflare profile is shipped. The mere installation of cloudflared does not close a previously created public IP/LB; when switching, verify the absence of a direct path to the origin.
 
 Egress policy uses DNS-aware Cilium rules for the official `region1.v2.argotunnel.com`/`region2.v2.argotunnel.com`, ports 7844 TCP/UDP, DNS to kube-dns, and the selected Gateway Service. Public DNS API/Cloudflare API credentials are not issued to the connector. Edge addresses are not hardcoded as a CIDR list. With a different CNI, an equivalent policy is needed; disabling CiliumNetworkPolicy by itself does not create one.
 
 The connector works without hostNetwork/privileged/API token, with UID 65532, read-only root, drop ALL capabilities, seccomp RuntimeDefault, and requests/limits. Readiness depends on having a connection; liveness depends on the process, so a Cloudflare failure does not create a restart loop. Two replicas reduce the impact of a Pod restart, but do not make one physical server fault-tolerant. HPA is not enabled: reducing the replica count breaks connections. After Secret rotation, Pod restarts are needed.
 
-Local `replicas`, scheduling fields, `imagePullSecrets`, `userNamespaces`, and `availability.pdb` at `null` inherit the corresponding `global.platform` defaults. Explicit `0`, `false`, `[]`, `{}`, and empty strings are preserved. The single-node overlay sets one replica and disables PDB. Resources remain configured for the component: requests 100m/128Mi, limits 1 CPU/256Mi. The image is selected via its own `image.repository`; the shared `registry.prefix` is not added to cloudflared.
+Local `replicas`, scheduling fields, `imagePullSecrets`, `userNamespaces`, and `availability.pdb` at `null` inherit the corresponding `global.platform` defaults. Explicit `0`, `false`, `[]`, `{}`, and empty strings are preserved. A single-node consumer values file can set one replica and disable PDB. Resources remain configured for the component: requests 100m/128Mi, limits 1 CPU/256Mi. The image is selected via its own `image.repository`; the shared `registry.prefix` is not added to cloudflared.
 
 ## Candidate options (not implemented in this repository)
 
-The following connectivity options are documented for evaluation. They have no executable adapter, Helm integration, or compatibility tests in this catalog. A catalog entry is not a ready implementation.
+The following connectivity options are documented for evaluation. They have no executable adapter, Helm integration, or compatibility tests in this chart set. A documentation entry is not a ready implementation.
 
 | Option | Purpose | Status | Upstream / Repository | Documentation | Notes |
 |---|---|---|---|---|---|

@@ -9,11 +9,11 @@ sys.path.insert(0,str(R/'scripts'))
 from chart_paths import build_index,resolve_chart
 CHART_PATHS=build_index(C)
 def read(p):return yaml.safe_load(p.read_text())
-def merge_profile(base, update):
+def merge_values(base, update):
     result=copy.deepcopy(base)
     for key,value in update.items():
         if isinstance(value,dict) and isinstance(result.get(key),dict):
-            result[key]=merge_profile(result[key],value)
+                result[key]=merge_values(result[key],value)
         else:
             result[key]=copy.deepcopy(value)
     return result
@@ -50,14 +50,14 @@ def render_bundle(bundle, minor, label):
             # The standalone cloudflared chart gates its templates on its own
             # enabled value, unlike the bundle selector stripped above.
             values['enabled'] = True
-        values=merge_profile({'global':bundle.get('global',{})}, values)
+        values=merge_values({'global':bundle.get('global',{})}, values)
         docs.extend(render(name, values, minor, label+'-'+name))
     return docs
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--minor',action='append');p.add_argument('--quick',action='store_true');a=p.parse_args()
     minors=a.minor or [x['kubernetes'] for x in json.loads((R/'ci/matrix.json').read_text())['include']]
-    fixture=read(R/'integrations/values.example.yaml')
+    fixture=read(R/'tests/fixtures/render-bundle.yaml')
     overrides=read(R/'tests/fixtures/render-overrides.yaml') or {}
     for minor in minors:
         native=render_bundle(fixture,minor,'shared')
@@ -135,7 +135,7 @@ def main():
                 assert docs,f'{cat}/{alias} enabled but rendered nothing'
         for chart in ['postgresql','kafka','rabbitmq','telemetry-agent']:
             path=R/'tests/fixtures'/f'{chart}.yaml'
-            if chart=='telemetry-agent':path=R/'examples/telemetry-agent.yaml'
+            if chart=='telemetry-agent':path=resolve_chart('telemetry-agent',CHART_PATHS)/'examples/collector.yaml'
             if path.exists():assert render(chart,read(path),minor,'instance-'+chart)
         database_docs=render('databases',read(R/'tests/fixtures/databases.yaml'),minor,'database-cr-resources')
         expected_database_kinds={
@@ -149,22 +149,19 @@ def main():
             annotations=doc['metadata']['annotations']
             assert annotations['helm.sh/resource-policy']=='keep'
             assert annotations['argocd.argoproj.io/sync-options']=='Prune=confirm,Delete=confirm'
-        for profile in sorted((R/'profiles').glob('*.yaml')):
-            render_bundle(read(profile),minor,'profile-'+profile.stem)
-        minimal_dir=R/'profiles/minimal'
-        minimal=merge_profile(read(minimal_dir/'values.yaml'),read(R/'examples/minimal-consumer.values.yaml'))
-        render_bundle(minimal,minor,'profile-minimal-values')
-        for profile in sorted(minimal_dir.glob('*.yaml')):
-            if profile.name != 'values.yaml':
-                values=merge_profile(minimal,read(profile))
-                if profile.stem == 'cert-manager':
-                    set_path(values,'global.platform.tls.issuerRef.name','test-issuer')
-                if profile.stem == 'public-cloudflare':
-                    set_path(values,'cloudflared.tunnel.id','11111111-2222-4333-8444-555555555555')
-                    set_path(values,'cloudflared.tunnel.existingSecret','tunnel-credentials')
-                    set_path(values,'cloudflared.origin.serverName','edge.example.invalid')
-                    set_path(values,'cloudflared.hostnames',['app.example.invalid'])
-                render_bundle(values,minor,'profile-minimal-'+profile.stem)
+        fixtures=R/'tests/fixtures/bundles'
+        for name in ('management','workload','standalone','production'):
+            render_bundle(read(fixtures/f'{name}.yaml'),minor,'bundle-'+name)
+        minimal=merge_values(read(fixtures/'minimal.yaml'),read(R/'tests/fixtures/minimal-consumer.values.yaml'))
+        render_bundle(minimal,minor,'bundle-minimal')
+        for overlay in ('minimal-single-node','minimal-public-cloudflare','minimal-delivery-identity'):
+            values=merge_values(minimal,read(fixtures/f'{overlay}.yaml'))
+            if overlay == 'minimal-public-cloudflare':
+                set_path(values,'cloudflared.tunnel.id','11111111-2222-4333-8444-555555555555')
+                set_path(values,'cloudflared.tunnel.existingSecret','tunnel-credentials')
+                set_path(values,'cloudflared.origin.serverName','edge.example.invalid')
+                set_path(values,'cloudflared.hostnames',['app.example.invalid'])
+            render_bundle(values,minor,'bundle-'+overlay)
     print('Offline renders passed')
 
 if __name__=='__main__':main()

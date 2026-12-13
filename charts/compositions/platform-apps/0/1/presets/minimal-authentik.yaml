@@ -1,6 +1,5 @@
-# Optional platform-apps overlay: restore the former minimal-profile
-# Authentik subchart behavior (HEAD profiles/minimal/values.yaml access
-# block) through the named catalog.authentik recipe instead of a capability
+# Optional chart-owned platform-apps overlay: preserve Authentik
+# subchart behavior through the named catalog.authentik recipe instead of a capability
 # subchart:
 #   access.features.authentik.enabled: true       -> catalog.authentik.enabled: true
 #   access.authentik.* (existingSecret, server/worker env, volumes and
@@ -10,7 +9,7 @@
 # `password`), never an inline value, and the CA volume projects only
 # `ca.crt` from authentik-db-ca. The access chart's identity blueprint,
 # authentik-runtime ServiceAccount and foundation network policies remain
-# separate (access.identity.enabled in the minimal profile).
+# separate (access.identity.enabled is configured on the access chart release).
 # This file is opt-in only; chart defaults stay passive
 # (catalog.authentik.enabled: false). Stage the CNPG authentik-db Cluster,
 # authentik-db-app credential and authentik-db-ca CA Secret first.

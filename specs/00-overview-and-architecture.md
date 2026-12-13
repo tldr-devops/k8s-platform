@@ -21,11 +21,11 @@ This document describes observable repository behavior separately from proposed 
 
 ### 2.1 Chart catalog
 
-`charts/` contains **26 local chart roots**. `scripts/chart_paths.py --list` is the current resolver, and `tests/test_catalog.py` checks the root count and package identity. The roots are grouped by role: capabilities, operators, stateful instances, agents, integrations, CRDs, shared helpers, compositions, and generators. `platform-apps` is the application composition; `gitops-repo` is an optional repository structure generator. A directory is a package root only when it has its own `Chart.yaml` and is discovered by the catalog resolver.
+`charts/` contains **23 local chart roots**. `scripts/chart_paths.py --list` is the current resolver, and `tests/test_catalog.py` checks the root count and package identity. The roots are grouped by role: capabilities, operators, stateful instances, agents, integrations, CRDs, shared helpers, compositions, and generators. `platform-apps` is the application composition; `gitops-repo` is an optional repository structure generator. A directory is a package root only when it has its own `Chart.yaml` and is discovered by the bounded chart-root resolver.
 
 The root layout is `charts/<domain>/<package>/vN`. `vN` is the major version of that chart package, not the application version or OCI registry path. Each root has its own SemVer in `Chart.yaml`; there is no repository-wide chart version. `Chart.yaml` names and local package basenames are unique under the shared OCI prefix. Use the resolver rather than assuming a chart lives immediately below `charts/`.
 
-Harbor is represented by a separate upstream source record under `catalog/upstream/`; it is not one of the local chart roots or a local package to publish. The [catalog guide](../docs/catalog.md) is the human-readable package index. Source metadata does not prove that an OCI artifact has been published or verified.
+Harbor is represented by the disabled-by-default `platform-apps.catalog.harbor` recipe, which pins the official upstream chart to `1.19.4`. It is not a local chart root or a local package to publish. The [catalog guide](../docs/catalog.md) is the human-readable package index. The version pin is not an artifact-identity guarantee.
 
 ### 2.2 Delivery and ownership
 
@@ -37,18 +37,18 @@ Harbor is represented by a separate upstream source record under `catalog/upstre
 
 No provider-specific composition charts, native Helm umbrella, Crossplane composition, or `platform-gitops` mode switch are shipped. Choose one reconciler to own each release; the repository does not move an existing release or resource between owners. Review the [lifecycle guide](../docs/lifecycle.md) before changes to persistent resources. No forced upgrades or automatic pruning of persistent services are supported project policies.
 
-### 2.3 Shared values and profiles
+### 2.3 Shared values and release inputs
 
-`values/common.yaml` and `schemas/global.schema.json` define shared configuration. `scripts/sync-common.py` projects that contract into chart roots; its `--check` mode is part of `make validate`. Charts retain their own schemas and values. Global values do not automatically become Helm input for every independent release.
+`scripts/contracts/global.values.yaml` and `scripts/contracts/global.schema.json` define shared configuration. `scripts/sync-common.py` projects that contract into chart roots; its `--check` mode is part of `make validate`. Charts retain their own schemas and values. Global values do not automatically become Helm input for every independent release.
 
-`profiles/minimal/` contains reference values and overlays, not an installable chart or an enforced merge engine. Its README directs consumers to combine the selected profile/overlay and consumer values outside Helm, and to pass each independently installed chart only its own section plus applicable `global` settings. The `platform-apps` preset is chart-specific and separate from topology; examples under the two GitOps charts use synthetic `.invalid` endpoints and format-only pins, not deployable inputs.
+No repository-wide release profile is shipped. Cross-chart values under `tests/fixtures/` are synthetic test inputs only; consumers provide each independent release its own values and applicable `global` settings. The `platform-apps` preset is chart-specific and separate from topology; examples under the two GitOps charts use synthetic `.invalid` endpoints and format-only pins, not deployable inputs.
 
 There is no universal values-layering command or mandatory four-layer merge API. Any proposed ordering of common values, profile values, feature/provider overlays, and consumer overrides remains a consumer-design target until separately specified and tested.
 
 ### 2.4 Security and operational boundaries
 
-- Shared defaults in `values/common.yaml` include `psaVersion: v1.34`, read-only root filesystem, disabled service-account token automount, and disabled user namespaces. The schema accepts PSA versions 1.34–1.36. These values are inputs to chart templates, not proof that every upstream pod enforces each setting.
-- The security capability's admission baseline is opt-in. The minimal reference profile explicitly selects it; the common values do not silently enable it. Its ValidatingAdmissionPolicies select namespaces with the configured security-profile label and cover the documented Pod, Service, and HTTPRoute scope. They do not automatically select every controller namespace.
+- Shared defaults in `scripts/contracts/global.values.yaml` include `psaVersion: v1.34`, read-only root filesystem, disabled service-account token automount, and disabled user namespaces. The schema accepts PSA versions 1.34–1.36. These values are inputs to chart templates, not proof that every upstream pod enforces each setting.
+- The security capability's admission baseline is opt-in. Consumers explicitly select it with chart-specific values; common values do not silently enable it. Its ValidatingAdmissionPolicies select namespaces with the configured security-profile label and cover the documented Pod, Service, and HTTPRoute scope. They do not automatically select every controller namespace.
 - `docs/security.md` documents tenant/infrastructure namespace boundaries, RBAC ownership, network policy limits, exceptions, and the need for an enforcing CNI. Native NetworkPolicy templates do not prove data-plane enforcement or node/host isolation.
 - Secret references are used where a chart supports them. This is not a guarantee that every upstream chart accepts references only: for example, the ClickStack documentation warns that password values can persist in Helm release data and rendered manifests. Real credentials, customer endpoints, and organization-specific roles belong in a consumer environment, not this template repository.
 - The Authentik-to-Argo CD integration has render/structure tests. Those tests do not establish live OIDC login, MFA, secret rotation, or recovery. Likewise, a configured route or VPN template does not prove external DNS, public exposure, or connectivity.
@@ -81,8 +81,8 @@ The publication workflow requires successful CI for the exact commit and a stric
 | ASM-01 | Consumers supply real endpoints, registry references, credentials, tenant identities, storage classes, and backup locations outside the catalog. | `README.md` and synthetic consumer examples; `assumed` for each consumer. | Example values may fail or expose credentials/consumer data. | Consumer platform operator. |
 | ASM-02 | The consumer prepares Kubernetes runtime, CNI, DNS, CSI, and external services. | `docs/lifecycle.md`; `assumed`, not checked for any particular cluster. | Charts may fail to schedule, network, mount storage, or resolve dependencies. | Consumer platform operator. |
 | ASM-03 | Namespaces, CRDs, and controllers are staged and verified before dependent custom resources; stateful instances remain separately owned. | `docs/lifecycle.md` and chart READMEs; `described`, live status not checked. | Combined rollouts may fail or change ownership/state unexpectedly. | Consumer platform operator. |
-| ASM-04 | Exactly one reconciliation owner is selected for each release; this does not require one delivery method for the whole environment. | Root README and `integrations/` delivery notes; `described`. | Overlapping reconcilers may conflict or delete resources. | Consumer platform operator. |
-| ASM-05 | Single-node deployment is a possible reference topology, not an HA/DR guarantee. | `profiles/minimal/single-node.yaml` and `docs/lifecycle.md`; `described`, no failure test executed. | Node loss may cause service/data unavailability beyond an unapproved objective. | Consumer organization approves the topology and residual risk. |
+| ASM-04 | Exactly one reconciliation owner is selected for each release; this does not require one delivery method for the whole environment. | Root README, `platform-apps` chart README and `docs/lifecycle.md`; `described`. | Overlapping reconcilers may conflict or delete resources. | Consumer platform operator. |
+| ASM-05 | Single-node deployment is a possible reference topology, not an HA/DR guarantee. | `tests/fixtures/bundles/minimal-single-node.yaml` (CI-only) and `docs/lifecycle.md`; `described`, no failure test executed. | Node loss may cause service/data unavailability beyond an unapproved objective. | Consumer organization approves the topology and residual risk. |
 | ASM-06 | SLO/SLI, RPO/RTO, support hours, capacity, and cost targets remain `TBD — decision owner`; no values are invented here. | No approved values are established in repository source; `unknown`. | No measurable production acceptance or service commitment can be inferred. | Consumer organization; owner unassigned until named. |
 
 ### 4.2 Open decisions
@@ -108,10 +108,10 @@ The publication workflow requires successful CI for the exact commit and a stric
 | Topic | Current source of truth |
 | --- | --- |
 | Package roots and domains | `scripts/chart_paths.py`, `tests/test_catalog.py`, [catalog guide](../docs/catalog.md) |
-| Shared configuration and schemas | `values/common.yaml`, `schemas/global.schema.json`, `scripts/sync-common.py` |
-| Reference profile inputs | `profiles/minimal/README.md`, `profiles/minimal/` |
+| Shared configuration and schemas | `scripts/contracts/global.values.yaml`, `scripts/contracts/global.schema.json`, `scripts/sync-common.py` |
+| Cross-chart test inputs | `tests/fixtures/bundles/` (synthetic CI-only data) |
 | Application and repository delivery composition | `charts/compositions/platform-apps/0/1/README.md`, `charts/generators/gitops-repo/v0/README.md`, `tests/ci-platform-apps.sh`, `tests/ci-gitops-generator.sh` |
-| Controller capability notes | `charts/capabilities/delivery/v3/README.md`, `integrations/argocd/README.md`, `integrations/flux/README.md` |
+| Controller capability notes | `charts/capabilities/delivery/v3/README.md`, `charts/compositions/platform-apps/0/1/README.md`, `docs/authentication.md` |
 | Security, lifecycle, authentication | [security](../docs/security.md), [lifecycle](../docs/lifecycle.md), [authentication](../docs/authentication.md) |
 | Dependency source policy and release | `ci/approved-chart-sources.json`, `.github/workflows/ci.yaml`, `.github/workflows/publish.yaml`, `scripts/check-locks.sh`, [release guide](../docs/release-and-security-updates.md) |
 

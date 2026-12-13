@@ -36,7 +36,7 @@ storage if that feature is needed. These controller settings do not enable pod
 user namespaces automatically. Keep the namespace platform-owned. Do not expose
 the UI before initial administrator setup.
 
-See `examples/access-authentik.yaml`, the platform-apps
+See `examples/authentik-values.yaml`, the platform-apps
 `presets/minimal-authentik.yaml` overlay (former minimal-profile Authentik
 values) and [upstream installation docs](https://docs.goauthentik.io/install-config/).
 Additional applications need their own integration adapters; shared login is

@@ -17,25 +17,24 @@ import yaml
 from chart_paths import baseline_chart_index, build_index
 
 co=importlib.import_module('chart-order')
-catalog=importlib.import_module('sync-catalog')
 R=co.ROOT
 C=R/'charts'
 # Candidate versions permitted only when the selected Git baseline contains no
 # chart tree at all. Keep this map synchronized with the first release candidate
 # versions in the versioned chart roots. It is not a registry collision check.
 EMPTY_BASELINE_RELEASE_VERSIONS={
-    'access':'0.1.1',
+    'access':'0.1.2',
     'applications':'0.1.1',
     'autoscaling':'0.1.1',
     'backup':'1.0.1',
     'cloudflared':'2026.0.0',
     'databases':'0.1.1',
-    'delivery':'3.0.1',
-    'gateway-crds':'1.0.0',
+    'delivery':'3.0.2',
+    'gateway-crds':'1.0.1',
     'gitops-repo':'0.1.0',
     'helpers':'0.1.0',
     'kafka':'4.0.0',
-    'networking':'0.1.1',
+    'networking':'0.1.2',
     'object-storage':'0.1.0',
     'observability':'0.1.1',
     'platform-apps':'0.1.0',
@@ -45,7 +44,7 @@ EMPTY_BASELINE_RELEASE_VERSIONS={
     'secrets':'0.1.2',
     'security':'0.1.1',
     'storage':'1.0.1',
-    'telemetry-agent':'0.1.1',
+    'telemetry-agent':'0.1.2',
     'tenants':'0.1.1',
 }
 
@@ -204,10 +203,6 @@ def main():
 
     if args.check and modified:
         sys.exit('Unpropagated versions: '+', '.join(modified)+'; run scripts/version-charts.py --base '+args.base)
-    if not args.check:
-        for path,text in catalog.outputs().items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
     print('Chart version graph consistent' if not modified else 'Updated: '+', '.join(modified))
 
 

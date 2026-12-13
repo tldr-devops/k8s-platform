@@ -32,7 +32,7 @@ into a single recipe without selecting the whole `minimal` preset.
 is an opt-in overlay (not part of the chart defaults) that preserves the
 former minimal-profile VPA subchart behavior through the named `vpa` recipe:
 
-| Former minimal profile (`profiles/minimal/values.yaml`) | This overlay |
+| Former combined bundle input | This overlay |
 | --- | --- |
 | `autoscaling.features.vpa.enabled: true` | `catalog.vpa.enabled: true` |
 | `autoscaling.vpa.recommender.enabled: true` | `catalog.vpa.values.recommender.enabled: true` |
@@ -52,8 +52,8 @@ helm template platform-apps charts/compositions/platform-apps/0/1 \
 
 Generic defaults stay passive: `catalog.vpa.enabled: false` and
 `catalog.vpa.values: {}` in `values.yaml`. The `VerticalPodAutoscaler` CRs
-themselves are not part of this overlay; they remain in the minimal profile's
-`autoscaling.verticalPodAutoscalers` for the autoscaling capability chart.
+themselves are not part of this overlay; they remain independently managed by
+the autoscaling capability chart through its own explicit values.
 Enabling this recipe creates a `vpa` release in namespace `vpa`; reconcile
 release ownership before adoption if a capability-managed VPA release exists.
 
@@ -63,10 +63,10 @@ release ownership before adoption if a capability-managed VPA release exists.
 enables only the existing CloudNativePG `0.29.2` and Barman Cloud `0.9.0`
 catalog sources, each as an independent Argo Application or Flux HelmRelease.
 The standalone `postgresql` instance package remains a separate release at
-chart version `18.0.0` (PostgreSQL image `18.7`); its minimal profile values
+chart version `18.0.0` (PostgreSQL image `18.7`); consumer-supplied values
 configure the Authentik Cluster, storage and existing `authentik-backups`
-ObjectStore reference, while preserving the profile's 30-day backup retention
-requirement. Because the ObjectStore is referenced rather than created by this
+ObjectStore reference, while preserving the chart's 30-day backup retention
+default. Because the ObjectStore is referenced rather than created by this
 chart, its actual retention policy remains external and must be verified there.
 Apply the instance only after the controller CRDs and
 deployments are ready, then enable the Authentik application using
@@ -91,9 +91,8 @@ readiness dependency between sources; stage and verify each release explicitly.
 
 The example application fixtures use synthetic `.invalid` endpoints and
 format-only pins; they are not deployable and do not prove artifact identity.
-The built-in recipes below use exact versions from existing capability
-`Chart.yaml`/`Chart.lock` pins, except Harbor, which is backed by the local
-upstream package metadata and its public Helm repository index. No credentials
+The built-in recipes below use exact versions from the chart's checked-in
+`values.yaml`; these source-only mappings do not attest artifact identity. No credentials
 belong in chart values. Configure private repository access out of band using
 the controller's existing identity mechanism. Credential-free HTTPS or
 SCP-style Git URLs are supported; credential-bearing URL authorities are
@@ -120,6 +119,12 @@ values are embedded. Recipe release and namespace fields are defaults, not
 verified mappings of a live Helm release. Enabling one does not adopt existing
 ownership and can collide with a capability-managed release; reconcile the
 owner and rendered resource names before opting in.
+
+For upstream Argo CD installations using App of Apps with wave gating, the
+optional child-Application health customization is in
+[`examples/argocd-health-values.yaml`](examples/argocd-health-values.yaml).
+It remains a separate upstream-chart values example and is not enabled by
+this composition's defaults.
 
 | Catalog key | Chart @ version | Public HTTP repository |
 | --- | --- | --- |
@@ -154,6 +159,11 @@ owner and rendered resource names before opting in.
 | `valkey` | `valkey` @ `1.0.0` | `https://valkey.io/valkey-helm/` |
 | `velero` | `velero` @ `12.2.5` | `https://vmware-tanzu.github.io/helm-charts` |
 | `vpa` | `vpa` @ `5.2.0` | `https://charts.fairwinds.com/stable` |
+
+The disabled Harbor source recipe retains chart version `1.19.4`; its upstream
+metadata records app version `2.15.4` and Kubernetes range
+`>=1.34.0-0 <1.37.0-0`. These compatibility declarations are not checked
+against a live cluster and do not establish artifact identity.
 
 These are source-and-values mappings, not parity replacements for their
 capability charts. For example, Authentik retains a reference to the

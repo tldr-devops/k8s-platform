@@ -10,8 +10,9 @@ from chart_paths import build_index
 ROOT = Path(__file__).resolve().parents[1]
 
 def outputs():
-    common = yaml.safe_load((ROOT / 'values/common.yaml').read_text())['global']
-    schema = json.loads((ROOT / 'schemas/global.schema.json').read_text())
+    contracts = ROOT / 'scripts/contracts'
+    common = yaml.safe_load((contracts / 'global.values.yaml').read_text())['global']
+    schema = json.loads((contracts / 'global.schema.json').read_text())
     schema.pop('$schema', None)
     result = {}
     for chart_name, chart in sorted(build_index((ROOT / 'charts')).items()):

@@ -23,12 +23,10 @@ closed if that external setting is changed.
 
 Defaults disable local admin, anonymous access and browser exec; unknown groups
 have no rights. For initial setup/recovery use Kubernetes core mode until SSO
-is available. Controller sizing and settings belong to an opt-in platform-apps
-overlay, not this chart. The minimal profile's former settings are preserved in
-[`argocd.yaml`](../../../../profiles/minimal/platform-apps/argocd.yaml),
-[`argocd-single-node.yaml`](../../../../profiles/minimal/platform-apps/argocd-single-node.yaml)
-and [`delivery-identity.yaml`](../../../../profiles/minimal/delivery-identity.yaml).
-See [authentication and bootstrap](../../../../docs/authentication.md).
+is available. Controller sizing and settings belong to an explicit platform-apps
+overlay, not this chart. No cross-chart profile bundle is shipped; provide each
+independent release only its own values and applicable `global` settings. See
+[authentication and bootstrap](../../../../docs/authentication.md).
 
 See `values.yaml` and `values.schema.json` for the configuration contract. This
 chart has no dependencies or Chart.lock.

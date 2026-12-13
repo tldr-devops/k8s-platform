@@ -18,10 +18,7 @@
     "dependencies"
   ],
   "ignorePaths": [
-    "charts/**/charts/**",
-    "vendor/**/Chart.yaml",
-    "vendor/**/values.yaml",
-    "vendor/**/charts/**"
+    "charts/**/charts/**"
   ],
   "enabledManagers": [
     "github-actions",
@@ -32,16 +29,15 @@
   ],
   "helm-values": {
     "managerFilePatterns": [
-      "/^charts/[^/]+/[^/]+/v[0-9]+/values\\.ya?ml$/",
+      "/^charts/(?:[^/]+/){2}(?:v[0-9]+|[0-9]+/[0-9]+)/values\\.ya?ml$/",
       "/^charts/compositions/platform-apps/[0-9]+/[0-9]+/values\\.ya?ml$/",
-      "/^(?:charts/compositions/platform-apps/[0-9]+/[0-9]+/production/|production/platform-apps/).*\\.ya?ml$/",
-      "/^profiles/minimal/values\\.ya?ml$/"
+      "/^(?:charts/compositions/platform-apps/[0-9]+/[0-9]+/production/|production/platform-apps/).*\\.ya?ml$/"
     ],
     "pinDigests": true
   },
   "helmv3": {
     "managerFilePatterns": [
-      "/^charts/[^/]+/[^/]+/v[0-9]+/Chart\\.yaml$/",
+      "/^charts/(?:[^/]+/){2}(?:v[0-9]+|[0-9]+/[0-9]+)/Chart\\.yaml$/"
     ]
   },
   "customManagers": [
@@ -70,13 +66,11 @@
       "customType": "regex",
       "description": "Full image references used by operator custom resources",
       "managerFilePatterns": [
-        "/^charts/[^/]+/[^/]+/v[0-9]+/values\\.ya?ml$/",
+        "/^charts/(?:[^/]+/){2}(?:v[0-9]+|[0-9]+/[0-9]+)/values\\.ya?ml$/",
+        "/^charts/.+/examples/.*\\.ya?ml$/",
         "/^(?:charts/compositions/platform-apps/[0-9]+/[0-9]+/production/|production/platform-apps/).*\\.ya?ml$/",
-        "/^profiles/.*\\.ya?ml$/",
         "/^ci/.*\\.ya?ml$/",
-        "/^integrations/.*\\.ya?ml$/",
-        "/^examples/.*\\.ya?ml$/",
-        "/^tests/fixtures/.*\\.ya?ml$/"
+        "/^tests/fixtures/.*\\.ya?ml(?:\\.example)?$/"
       ],
       "matchStrings": [
         "(?:imageName|image|collectorImage|package):[ \\t]+[\"']?(?<depName>[a-zA-Z0-9._:/-]+):(?<currentValue>[a-zA-Z0-9_.-]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"
@@ -99,7 +93,7 @@
       "customType": "regex",
       "description": "OCI chart dependencies in Chart.yaml",
       "managerFilePatterns": [
-        "/^charts/[^/]+/[^/]+/v[0-9]+/Chart\\.yaml$/",
+        "/^charts/(?:[^/]+/){2}(?:v[0-9]+|[0-9]+/[0-9]+)/Chart\\.yaml$/",
       ],
       "matchStrings": [
         "name: (?<chartName>[^\\s]+)\\s+version: [\"']?(?<currentValue>[^\\s\"']+)[\"']?\\s+repository: oci://(?<chartRepository>[^\\s]+)"
@@ -110,9 +104,9 @@
     },
     {
       "customType": "regex",
-      "description": "Pinned official Gateway API CRD release; vendor refresh is required in the update PR",
+      "description": "Pinned official Gateway API CRD release; refresh the chart-owned CRD source in the update PR",
       "managerFilePatterns": [
-        "/^vendor/gateway-api/source\\.json$/"
+        "/^charts/crds/gateway-crds/v[0-9]+/sources/gateway-api/source\\.json$/"
       ],
       "matchStrings": [
         "\"version\":\\s*\"(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\""
@@ -213,7 +207,6 @@
     "dataFileTemplate": "{{{toJSON upgrades}}}",
     "fileFilters": [
       "charts/compositions/platform-apps/*/*/**",
-      "catalog/compositions/platform-apps/*/*/package.yaml",
       "CHANGELOG.md",
       "release-notes/platform-apps/*.md",
       "charts/**/Chart.yaml",
@@ -221,10 +214,10 @@
       "charts/**/values.yaml",
       "charts/**/values.schema.json",
       "charts/**/files/**",
+      "charts/**/examples/**",
+      "charts/**/sources/**",
       "charts/**/upstream.yaml",
-      "vendor/**",
-      "values/**",
-      "schemas/**"
+      "scripts/contracts/**"
     ],
     "executionMode": "branch"
   }

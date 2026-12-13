@@ -21,22 +21,22 @@ The earlier repository-wide validation record reported **78 tests passed and 2 D
 
 ### FR-01 — Components are opt-in
 
-- **Requirement / proposed target:** A clean catalog install must not create optional components or stateful instances until the consumer selects them.
-- **Current evidence:** `values/common.yaml` uses disabled feature defaults; `docs/catalog.md` states components are opt-in; `tests/test_contract.py` covers defaults and instance absence. The tests passed in `make validate`.
-- **Acceptance:** Bare chart defaults do not render an optional workload or instance; only an explicit chart/profile value enables it.
+- **Requirement / proposed target:** A clean chart install must not create optional components or stateful instances until the consumer selects them.
+- **Current evidence:** chart-owned values use disabled feature defaults; `docs/catalog.md` states components are opt-in; `tests/test_contract.py` covers defaults and instance absence. The shared input is `scripts/contracts/global.values.yaml`.
+- **Acceptance:** Bare chart defaults do not render an optional workload or instance; only explicit chart values enable it.
 - **Status / gap:** `executed` for covered default tests; `not checked` for every possible consumer overlay or a live installation.
 
 ### FR-02 — Chart identity is resolved from current package metadata
 
-- **Requirement / proposed target:** Package names and roots resolve consistently from `Chart.yaml` and the bounded current catalog, rather than assuming every chart is an immediate child of `charts/`.
-- **Current evidence:** `scripts/chart_paths.py` resolves current versioned roots; `tests/test_catalog.py` defines root identity/count and metadata checks. The targeted resolver returned 26 local roots including `platform-apps`; Harbor is a separate upstream source record, not a local chart root. The full catalog test was not run for this scoped change.
+- **Requirement / proposed target:** Package names and roots resolve consistently from `Chart.yaml` and the bounded current chart index, rather than assuming every chart is an immediate child of `charts/`.
+- **Current evidence:** `scripts/chart_paths.py` resolves current versioned roots; `tests/test_catalog.py` defines root identity/count and metadata checks. The current bounded layout has 23 local roots including `platform-apps`. Harbor is not a local chart; it is a disabled-by-default upstream recipe in `platform-apps`, pinned to chart `1.19.4`. The full chart-index test was not run for the earlier scoped review.
 - **Acceptance:** `python3 scripts/chart_paths.py <chart-name>` returns the package root; chart names are unique and match each package directory's name; schema and version metadata are present.
-- **Status / gap:** `executed` for the targeted bounded resolver; the full catalog unit test was not run in this scoped change. Artifact publication remains `not checked`. This is a source inventory only.
+- **Status / gap:** `executed` for the targeted bounded resolver; the full chart-index unit test was not run in this scoped change. Artifact publication remains `not checked`. This is a source inventory only.
 
 ### FR-03 — Consumers define values assembly for each release
 
-- **Requirement / proposed target:** Consumers need a deterministic, documented way to assemble shared values, a selected reference profile, any chosen feature/provider overlay, and consumer-specific overrides without crossing release ownership boundaries.
-- **Current evidence:** `README.md` and `profiles/minimal/README.md` say profile bundles are reference inputs, merges occur outside Helm, and each independent chart receives only its own section plus applicable `global` settings. There is no universal values-layering command or enforced four-layer merge API.
+- **Requirement / proposed target:** Consumers need a deterministic, documented way to assemble shared values and consumer-specific per-chart overrides without crossing release ownership boundaries.
+- **Current evidence:** `README.md` and `docs/settings.md` state that each independent chart receives only its own values plus applicable `global` settings. No cross-chart release profiles are shipped; values under `tests/fixtures/` are synthetic CI inputs. There is no universal values-layering command or enforced four-layer merge API.
 - **Acceptance:** A consumer documents its actual values order per release, validates that chart's schema, and does not pass the entire profile bundle as one chart's values.
 - **Status / gap:** `described`; proposed target. The repository does not implement or test one universal consumer merge algorithm.
 
@@ -57,7 +57,7 @@ The earlier repository-wide validation record reported **78 tests passed and 2 D
 ### FR-06 — Apply secure workload defaults without overstating coverage
 
 - **Requirement / proposed target:** Restricted workload settings should be available by default where chart adapters support them; user namespaces remain disabled until runtime compatibility is verified.
-- **Current evidence:** `values/common.yaml` sets `psaVersion: v1.34`, `readOnlyRootFilesystem: true`, `automountServiceAccountToken: false`, and `userNamespaces.enabled: false`; `schemas/global.schema.json` constrains the PSA version. Shared values are inputs, not proof that every upstream pod uses them. The admission baseline is opt-in and explicitly enabled in the minimal reference profile; it is not an implicit clean-install default. `make validate` passed relevant schema/render tests.
+- **Current evidence:** `scripts/contracts/global.values.yaml` sets `psaVersion: v1.34`, `readOnlyRootFilesystem: true`, `automountServiceAccountToken: false`, and `userNamespaces.enabled: false`; `scripts/contracts/global.schema.json` constrains the PSA version. Shared values are inputs, not proof that every upstream pod uses them. The admission baseline is opt-in through explicit chart values; it is not an implicit clean-install default.
 - **Acceptance:** Security values are schema-valid; a chart's rendered Pods satisfy the intended contract before that chart is called restricted; any enabled baseline selects only approved namespaces.
 - **Status / gap:** `executed` for covered schema/render tests; `not checked` for effective enforcement across every chart/runtime, which remains chart- and cluster-specific.
 
@@ -85,35 +85,35 @@ The earlier repository-wide validation record reported **78 tests passed and 2 D
 ### FR-10 — Central route inventory with explicit authentication intent
 
 - **Requirement / proposed target:** `global.platform.network.routes` is the shared source for application route declarations; OIDC intent requires explicit configuration and is not inferred from a route label alone.
-- **Current evidence:** `docs/settings.md`, `schemas/global.schema.json`, and `tests/test_foundation_render.py` cover route fields, private/public gateway selection, authentication values, and OIDC confirmation. Relevant local tests passed in `make validate`.
+- **Current evidence:** `docs/settings.md`, `scripts/contracts/global.schema.json`, and `tests/test_foundation_render.py` cover route fields, private/public gateway selection, authentication values, and OIDC confirmation.
 - **Acceptance:** Schema validation rejects incomplete or duplicate route configuration; `auth: oidc` is accompanied by the explicit OIDC configuration acknowledgement; the route's intended gateway and exposure are verified in render output.
 - **Status / gap:** `executed` for schema/render tests; `not checked` for external DNS, TLS issuance, ingress reachability, or application authorization.
 
 ### FR-11 — Keep private and public connectivity paths distinct
 
 - **Requirement / proposed target:** Tailscale private connectivity and Cloudflare public tunnels are optional, use their documented namespaces/secrets, and do not collapse into one public/private Gateway path.
-- **Current evidence:** `docs/connectivity.md` and `charts/capabilities/connectivity/v0/README.md` describe the official Tailscale dependency and the local Cloudflare tunnel integration. The catalog capability defaults are opt-in; the minimal reference profile is an overlay, not a bare-default test. Local render tests cover private Gateway type and Cloudflare overlay behavior and passed in `make validate`.
+- **Current evidence:** `docs/connectivity.md`, `charts/integrations/cloudflared/v2026/README.md`, and `platform-apps` values describe the official Tailscale dependency and local Cloudflare tunnel integration. Chart defaults are opt-in; test-only bundles are not consumer profiles. Render tests cover private Gateway type and Cloudflare overlay behavior.
 - **Acceptance:** The private Gateway keeps its Tailscale `loadBalancerClass`; the public tunnel does not create an unintended public LoadBalancer; each credential is an externally supplied reference.
 - **Status / gap:** `executed` for covered render tests; `not checked` for Tailnet access, DNS through VPN, Cloudflare reachability, or actual public-source exposure.
 
 ### FR-12 — Treat backup settings as policy inputs, not recovery proof
 
 - **Requirement / proposed target:** A consumer specifies product-specific backup destinations, credentials, retention, and restore procedures; replication/PVC retention is not counted as a backup.
-- **Current evidence:** `values/common.yaml` contains `backup.required: true`, `retention: 30d`, and `storageLocation: default`. `docs/lifecycle.md` and `profiles/minimal/README.md` require consumer-owned backup configuration and separate restore validation. `30d` is a template default, not an organization-approved production target.
+- **Current evidence:** `scripts/contracts/global.values.yaml` contains `backup.required: true`, `retention: 30d`, and `storageLocation: default`. `docs/lifecycle.md` requires consumer-owned backup configuration and separate restore validation. `30d` is a template default, not an organization-approved production target.
 - **Acceptance:** The consumer defines an approved storage location and secret mechanism for each enabled stateful service, records restore-test results, and aligns retention/RPO/RTO with organization policy.
 - **Status / gap:** `described`; `not checked` for backup or restore execution.
 
 ### FR-13 — No unsupported delivery mode or automatic ownership transfer
 
 - **Requirement / proposed target:** Do not advertise Crossplane or a native umbrella as current delivery methods; do not imply that changing an Argo, Flux, or Helm source transfers existing ownership.
-- **Current evidence:** `README.md`, `docs/catalog.md`, and the bounded resolver expose 26 roots with only `platform-apps` as the application composition; `gitops-repo` is a structure generator. No native Helm umbrella, Crossplane composition, provider-specific chart, or automatic ownership transfer is provided. The targeted chart tests cover source pin placement and non-pruning defaults; the catalog unit test and live ownership handoff were not run.
+- **Current evidence:** `README.md`, `docs/catalog.md`, and the bounded resolver expose 23 chart roots with only `platform-apps` as the application composition; `gitops-repo` is a structure generator. No native Helm umbrella, Crossplane composition, provider-specific chart, or automatic ownership transfer is provided. The targeted chart tests cover source pin placement and non-pruning defaults; the chart-index unit test and live ownership handoff were not run in the earlier scoped review.
 - **Acceptance:** Documentation lists only implemented delivery roots and warns that source changes or equal object names do not prove ownership migration.
 - **Status / gap:** `executed` for the targeted resolver, render tests, and source documentation update; the full catalog unit test was not run. Live ownership handoff remains `not checked`.
 
 ### FR-14 — Report CI scope and evidence accurately
 
 - **Requirement / proposed target:** Distinguish workflow definitions, local checks, hosted CI results, and live production qualification.
-- **Current evidence:** `Makefile`, `ci/matrix.json`, `ci/README.md`, and `.github/workflows/` define local and hosted workflows. `make validate` ran in this review: 78 tests passed, 2 DNS runtime tests skipped for missing `HELM`/`COREDNS`, and all three sync/check commands passed. The GitHub Actions run history and production tests were not queried.
+- **Current evidence:** `Makefile`, `ci/matrix.json`, `ci/README.md`, and `.github/workflows/` define local and hosted workflows. A previous review recorded 78 tests passed and 2 DNS runtime tests skipped for missing `HELM`/`COREDNS`; that result predates this chart-first cleanup and is not current validation evidence. The GitHub Actions run history and production tests were not queried.
 - **Acceptance:** Report the exact local command/results and skipped tests; do not infer hosted CI or live OIDC/VPN/data-plane/backup/restore/k0s readiness from a workflow definition.
 - **Status / gap:** `executed` for local `make validate` (tests); its static sync/check commands were `validated`; hosted and production execution were `not checked`.
 
@@ -168,18 +168,18 @@ The canonical assumption records are ASM-01–ASM-06 in [the architecture overvi
 
 | ID | Main sources | Evidence limit |
 | --- | --- | --- |
-| FR-01 | `values/common.yaml`, `docs/catalog.md`, `tests/test_contract.py` | Covered defaults only; not every custom overlay. |
+| FR-01 | `scripts/contracts/global.values.yaml`, `docs/catalog.md`, `tests/test_contract.py` | Covered defaults only; not every custom overlay. |
 | FR-02 | `scripts/chart_paths.py`, `tests/test_catalog.py` | Local package source, not published artifacts. |
-| FR-03 | `README.md`, `profiles/minimal/README.md` | No shared merge engine/API. |
+| FR-03 | `README.md`, `docs/settings.md`, `tests/fixtures/bundles/` | Test fixtures are not a shared merge engine/API. |
 | FR-04 | `docs/catalog.md`, `docs/adr/0003-provider-specific-composition-charts.md`, `charts/compositions/platform-apps/0/1/README.md`, `charts/generators/gitops-repo/v0/README.md`, targeted GitOps smoke scripts | Offline render/materialization only, not live controllers or handoff. |
 | FR-05 | `README.md`, `docs/lifecycle.md` | Documented staging; no live rollout in this review. |
-| FR-06 | `values/common.yaml`, `schemas/global.schema.json`, `docs/security.md`, `tests/test_foundation_render.py` | Shared values/render scope only. |
+| FR-06 | `scripts/contracts/global.values.yaml`, `scripts/contracts/global.schema.json`, `docs/security.md`, `tests/test_foundation_render.py` | Shared values/render scope only. |
 | FR-07 | `charts/capabilities/security/v0/README.md`, `tests/ci-security-admission.py`, `.github/workflows/ci.yaml` | Workflow definition; not run by `make validate`. |
 | FR-08 | `docs/authentication.md`, `docs/openbao.md`, `docs/lifecycle.md` | Secret interfaces vary by chart. |
 | FR-09 | `docs/authentication.md`, `tests/test_auth_render.py` | Render/structure; no live login/MFA. |
-| FR-10 | `docs/settings.md`, `schemas/global.schema.json`, `tests/test_foundation_render.py` | Schema/render only; no external route test. |
-| FR-11 | `docs/connectivity.md`, `charts/capabilities/connectivity/v0/README.md`, `tests/test_foundation_render.py` | Render only; no live VPN/tunnel. |
-| FR-12 | `values/common.yaml`, `docs/lifecycle.md`, `profiles/minimal/README.md` | Backup configuration is not restore evidence. |
+| FR-10 | `docs/settings.md`, `scripts/contracts/global.schema.json`, `tests/test_foundation_render.py` | Schema/render only; no external route test. |
+| FR-11 | `docs/connectivity.md`, `charts/integrations/cloudflared/v2026/README.md`, `tests/test_foundation_render.py` | Render only; no live VPN/tunnel. |
+| FR-12 | `scripts/contracts/global.values.yaml`, `docs/lifecycle.md` | Backup configuration is not restore evidence. |
 | FR-13 | `README.md`, `docs/catalog.md`, `scripts/chart_paths.py`, targeted GitOps smoke scripts | Source topology and rendered pin placement only; no live ownership change. |
 | FR-14 | `Makefile`, `ci/matrix.json`, `ci/README.md`, `.github/workflows/` | Local results are not hosted run history. |
 | FR-15 | `scripts/check-locks.sh`, `scripts/build-charts.sh`, `Makefile`, `docs/release-and-security-updates.md` | Exact committed SHA not established in this review. |

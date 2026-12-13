@@ -93,7 +93,7 @@ class AuthenticationRenderTests(unittest.TestCase):
         self.assertNotIn("role:readonly", rbac[0]["data"]["policy.csv"])
 
     def test_minimal_delivery_identity_overlay_preserves_health_customization(self):
-        overlay = yaml.safe_load((ROOT / "profiles/minimal/delivery-identity.yaml").read_text())
+        overlay = yaml.safe_load((ROOT / "tests/fixtures/bundles/minimal-delivery-identity.yaml").read_text())
         values = self.values("delivery")
         values["argoCd"] = overlay["delivery"]["argoCd"]
         docs = self.render("delivery", values)

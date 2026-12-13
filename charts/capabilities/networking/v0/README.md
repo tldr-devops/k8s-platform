@@ -36,12 +36,13 @@ It stays disabled by default. Standalone use is private by default: with
 public routing is opted in explicitly with `routing.publicEnabled=true`
 (together with `global.platform.network.gateways.public.enabled=true`).
 Public routes fail to render while `routing.publicEnabled` is false, so the
-shared common baseline's public-gateway data defaults alone never expose a
-public Gateway from this chart. The minimal profile keeps the private
-Gateway enabled and the public Gateway disabled; the public Gateway and
-Envoy controller are opted in explicitly by
-`profiles/minimal/public-cloudflare.yaml` (ClusterIP service, no public
-LoadBalancer; sets `routing.publicEnabled=true`), which also enables the cloudflared tunnel. Driver names in
+shared global defaults for the public Gateway alone never expose a public
+Gateway from this chart. A private-only consumer values file can leave the
+public Gateway disabled. For intentional public routing, provide an explicit
+public-networking overlay that sets `routing.publicEnabled=true` and selects a
+ClusterIP service; no public LoadBalancer is created by that configuration.
+The cloudflared connector remains a separate chart and release with its own
+values; no combined cross-chart profile is shipped. Driver names in
 `global.platform.network.gateways` (`cilium` vs `envoyGateway`) still select
 which GatewayClass/controller configuration objects this chart emits.
 

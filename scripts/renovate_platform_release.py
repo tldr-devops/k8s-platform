@@ -175,14 +175,10 @@ def prepare(plan):
     else:
         subprocess.run(command, cwd=ROOT, check=True)
 
-    subprocess.run([sys.executable, str(ROOT / 'scripts/sync-catalog.py')], cwd=ROOT, check=True)
     subprocess.run([
         sys.executable,
         str(ROOT / 'scripts/platform-release.py'),
         '--check', '--base', BASE,
-    ], cwd=ROOT, check=True)
-    subprocess.run([
-        sys.executable, str(ROOT / 'scripts/sync-catalog.py'), '--check',
     ], cwd=ROOT, check=True)
     print(f'Prepared platform-apps {plan.kind} candidate from Renovate pin update')
 

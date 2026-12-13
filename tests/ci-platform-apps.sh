@@ -538,10 +538,10 @@ helm template platform-apps "$chart" \
   > "$tmp/inline-tailscale-renamed-bad-oauth.out"
 grep -q 'demo-argo-inline-tailscale-mirror' "$tmp/inline-tailscale-renamed-bad-oauth.out"
 
-# Minimal Tailscale overlay: former connectivity.features.tailscale
+# Test-fixture Tailscale overlay: former connectivity.features.tailscale
 # enablement moves to the named catalog recipe in the connectivity
 # namespace with the exact catalog-default (former wrapper) values.
-minimal_tailscale="profiles/minimal/platform-apps/tailscale-operator.yaml"
+minimal_tailscale="tests/fixtures/platform-apps/minimal-tailscale-operator.yaml"
 helm template platform-apps "$chart" \
   -f "$minimal_tailscale" -f "$single/topology.yaml" -f "$single/applications.yaml" \
   > "$tmp/minimal-tailscale-argo.yaml"
@@ -656,8 +656,8 @@ helm template platform-apps "$chart" \
   -f "$tmp/catalog-enabled.yaml" -f "$mixed/topology.yaml" \
   > "$tmp/catalog-mixed.yaml"
 
-# Optional minimal-vpa-recommender overlay must carry the exact former
-# minimal-profile VPA subchart values (HEAD profiles/minimal/values.yaml:
+# Optional minimal-vpa-recommender overlay carries the exact former
+# minimal-bundle VPA subchart values (tests/fixtures/bundles/minimal.yaml:
 # autoscaling.features.vpa.enabled=true with recommender only) into both
 # controller contracts, while generic catalog defaults stay empty/passive.
 minimal_vpa="$chart/presets/minimal-vpa-recommender.yaml"
@@ -726,10 +726,10 @@ assert release["spec"]["values"] == expected
 print("minimal-vpa-recommender overlay assertions passed")
 PYEOF
 
-# Minimal Argo CD overlays keep controller installation in the existing
+# Test-fixture Argo CD overlays keep controller installation in the existing
 # catalog recipe while the capability chart retains only identity resources.
-minimal_argocd="profiles/minimal/platform-apps/argocd.yaml"
-minimal_single_node_argocd="profiles/minimal/platform-apps/argocd-single-node.yaml"
+minimal_argocd="tests/fixtures/platform-apps/minimal-argocd.yaml"
+minimal_single_node_argocd="tests/fixtures/platform-apps/minimal-argocd-single-node.yaml"
 helm template platform-apps "$chart" \
   -f "$minimal_argocd" -f "$single/topology.yaml" \
   > "$tmp/minimal-argocd-argo.yaml"
@@ -820,12 +820,12 @@ assert_argo_application(single_app, {
 print("minimal Argo CD controller overlays and no-prune assertions passed")
 PYEOF
 
-# Optional minimal Cilium k0s overlay must carry the exact former
-# minimal-profile Cilium subchart values (HEAD profiles/minimal/cilium-k0s.yaml:
+# Optional test-fixture Cilium k0s overlay carries the Cilium subchart values
+# from the former cross-chart bundle:
 # networking.features.cilium.enabled=true with the k0s networking.cilium map)
 # into both controller contracts through the catalog.cilium recipe, while
 # generic catalog defaults stay passive.
-minimal_cilium="profiles/minimal/platform-apps/cilium-k0s.yaml"
+minimal_cilium="tests/fixtures/platform-apps/minimal-cilium-k0s.yaml"
 helm template platform-apps "$chart" \
   -f "$minimal_cilium" -f "$single/topology.yaml" \
   > "$tmp/minimal-cilium-argo.yaml"
@@ -994,8 +994,8 @@ assert not any(doc["kind"] in ("Cluster", "ScheduledBackup") for doc in flux_doc
 print("minimal-authentik database controller source assertions passed")
 PYEOF
 
-# Optional minimal-authentik overlay must carry the exact former
-# minimal-profile Authentik values (HEAD profiles/minimal/values.yaml access
+# Optional minimal-authentik overlay carries the Authentik values from the
+# former cross-chart bundle (tests/fixtures/bundles/minimal.yaml access
 # authentik block: existingSecret authentik-config, external-PostgreSQL
 # verify-full env with secretKeyRef password, CA-only postgres-ca volume)
 # merged over the catalog.authentik recipe defaults into both controller
@@ -1043,7 +1043,7 @@ assert defaults["catalog"]["authentik"]["enabled"] is False
 assert overlay["enabled"] is True and overlay["catalog"]["authentik"]["enabled"] is True
 expected = merge(copy.deepcopy(defaults["catalog"]["authentik"]["values"]),
                  overlay["catalog"]["authentik"]["values"])
-# Former minimal-profile invariants, preserved verbatim in the overlay.
+# Former minimal-bundle invariants, preserved verbatim in the test overlay.
 assert expected["authentik"]["existingSecret"]["secretName"] == "authentik-config"
 assert expected["postgresql"]["enabled"] is False
 assert expected["serviceAccount"]["create"] is False
@@ -1079,7 +1079,7 @@ single_expected = merge(copy.deepcopy(expected), single_overlay["catalog"]["auth
 for component in ("server", "worker"):
     assert single_expected[component]["replicas"] == 1
     # Helm deep-merges the overlay PDB over recipe defaults, retaining
-    # maxUnavailable while disabling the PDB, as the former profile did.
+    # maxUnavailable while disabling the PDB, as the former test fixture did.
     assert single_expected[component]["pdb"]["enabled"] is False
     assert single_expected[component]["env"] == expected[component]["env"]
 single_docs = load(sys.argv[6])
@@ -1180,14 +1180,6 @@ for chart_path in sorted((root / "charts" / "capabilities").glob("*/*/Chart.yaml
         alias = dependency.get("alias", dependency["name"])
         expected[key] = capability_values.get(alias, {})
 
-harbor = yaml.safe_load((root / "catalog" / "upstream" / "harbor" / "v2" / "package.yaml").read_text())
-harbor_source = harbor["spec"]["upstream"]
-harbor_values = yaml.safe_load((root / "catalog" / "upstream" / "harbor" / "v2" / "values.yaml").read_text())
-harbor_key = (harbor_source["chart"], harbor_source["repository"], harbor["metadata"]["version"])
-assert harbor_key not in expected
-assert (harbor_source["repository"], harbor_source["chart"]) in approved
-expected[harbor_key] = harbor_values
-
 # Valkey is a standalone recipe in platform-apps (migrated from retired cache capability).
 valkey_values = yaml.safe_load((root / "charts" / "compositions" / "platform-apps" / "0" / "1" / "values.yaml").read_text())
 valkey_recipe = valkey_values["catalog"]["valkey"]
@@ -1221,15 +1213,15 @@ expected[velero_key] = velero_recipe["values"]
 # (retired connectivity capability), ClickStack/OpenTelemetry operators
 # (narrowed observability) and database controllers are standalone
 # platform-apps recipes. Derive their expected
-# sources and values from catalog recipes instead of local subcharts.
+# sources and values from chart-owned recipes instead of local subcharts.
 # Generic metrics-server, VPA and KEDA recipes carry no explicit values and
-# must not adopt generic upstream chart defaults. Minimal-profile-specific
-# VPA values live only in presets/minimal-vpa-recommender.yaml (above).
+# must not adopt generic upstream chart defaults. Recommendation-only VPA
+# values live only in presets/minimal-vpa-recommender.yaml (above).
 for minimal_name in ("metricsServer", "vpa", "keda"):
     assert recipes[minimal_name]["values"] == {}, minimal_name
 
 for standalone_name in (
-    "argoCd", "argoRollouts", "argoWorkflows", "flux",
+    "argoCd", "argoRollouts", "argoWorkflows", "flux", "harbor",
     "metricsServer", "vpa", "keda", "rookOperator", "rookCluster",
     "nats", "strimziKafkaOperator", "authentik", "oauth2Proxy",
     "cilium", "externalDns", "kyverno", "trivyOperator",

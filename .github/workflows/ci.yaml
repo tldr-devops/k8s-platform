@@ -28,7 +28,6 @@ jobs:
           python "$operator_chart/scripts/update-upstream.py" --check
       - run: bash scripts/ci-install-tools.sh helm coredns
       - run: python scripts/sync-common.py --check
-      - run: python scripts/sync-catalog.py --check
       - run: python scripts/update-gateway-crds.py --check
       - name: Check chart version propagation (PR)
         if: github.event_name == 'pull_request'
@@ -71,9 +70,10 @@ jobs:
         run: bash scripts/build-charts.sh
       - name: Verify security admission and tenant RBAC
         run: |
+          gateway_crds_chart=$(python3 scripts/chart_paths.py gateway-crds)
           security_chart=$(python3 scripts/chart_paths.py security)
           tenants_chart=$(python3 scripts/chart_paths.py tenants)
-          kubectl --context kind-platform-ci apply --server-side -f vendor/gateway-api/standard-install.yaml
+          kubectl --context kind-platform-ci apply --server-side -f "$gateway_crds_chart/files/standard-install.yaml"
           helm template security "$security_chart" -f tests/fixtures/security-admission.yaml | kubectl --context kind-platform-ci apply -f -
           helm template tenants "$tenants_chart" -f tests/fixtures/tenants-admission.yaml | kubectl --context kind-platform-ci apply -f -
           kubectl config use-context kind-platform-ci

@@ -5,8 +5,7 @@ mode="${1:-build}"
 case "$mode" in build|update|ci) ;; *) echo 'usage: build-charts.sh [build|update|ci]' >&2; exit 2;; esac
 command -v helm >/dev/null || { echo 'Helm is required to build real chart packages and lock files' >&2; exit 1; }
 python3 scripts/sync-common.py --check
-python3 scripts/sync-catalog.py --check
-# Never silently re-resolve a published catalog. CI bootstrap may generate missing locks for testing only.
+# Never silently re-resolve a published dependency. CI bootstrap may generate missing locks for testing only.
 chart_order=$(python3 scripts/chart-order.py)
 mapfile -t charts <<< "$chart_order"
 for chart in "${charts[@]}"; do

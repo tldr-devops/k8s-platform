@@ -105,15 +105,67 @@ def check_transition(old, new, changed):
             raise ValueError(f'Line {key} must have version {text(expected)}')
 
 
-def check_inputs(path, files):
+def check_inputs(path, files, *, committed=False):
     chart = yaml.safe_load(files['Chart.yaml'])
     for dep in chart.get('dependencies', []):
         if not isinstance(dep.get('version'), str) or not re.fullmatch(STABLE, dep['version']):
             raise ValueError(f'{path}: dependencies must use exact stable versions')
     if chart.get('dependencies'):
         raise ValueError(f'{path}: native dependencies require explicit multi-line build and lock support before adoption')
-    if any((path / 'charts').glob('*')):
+    bundled = any(name.startswith('charts/') for name in files) if committed else any((path / 'charts').glob('*'))
+    if bundled:
         raise ValueError(f'{path}: unexpected bundled dependencies')
+
+
+def preserve_history(history, previous):
+    for label in HEADING.findall(previous):
+        version = tuple(map(int, label.split('.')))
+        if release_notes(history, version) != release_notes(previous, version):
+            raise ValueError(f'Cannot rewrite release history for platform-apps {label}')
+
+
+def bootstrap_baseline(base):
+    """Replay committed initial-line history; never infer releases from notes alone."""
+    head, *parents = git('rev-list', '--parents', '-1', 'HEAD').decode().split()
+    # CI can check a PR merge tree. Use its topic parent only when the merge
+    # itself did not change any of the release evidence relative to that parent.
+    if len(parents) == 2 and parents[0] == base and not git(
+        'diff', '--name-only', parents[1], head, '--', str(PACKAGE), str(NOTES), 'CHANGELOG.md'
+    ):
+        head = parents[1]
+    commits = []
+    while head != base:
+        commit, *parents = git('rev-list', '--parents', '-1', head).decode().split()
+        if len(parents) != 1:
+            raise ValueError('Initial platform-apps history must be linear from the target base')
+        commits.append(commit)
+        head = parents[0]
+
+    old, baseline, previous = {}, {}, ''
+    released = set()
+    for commit in reversed(commits):
+        versions, sources = snapshot(commit)
+        if not old and not versions:
+            continue
+        if versions.keys() - {INITIAL[:2]}:
+            raise ValueError('Initial platform-apps history must contain only the initial line')
+        check_transition(old, versions, {key for key in sources if sources[key] != baseline.get(key)})
+        for key, files in sources.items():
+            check_inputs(f'{commit}:{PACKAGE}/{key[0]}/{key[1]}', files, committed=True)
+        history = git('show', f'{commit}:CHANGELOG.md').decode()
+        preserve_history(history, previous)
+        released.update(versions.values())
+        if set(HEADING.findall(history)) != {text(version) for version in released}:
+            raise ValueError(f'{commit}: changelog does not match verified initial releases')
+        for version in released:
+            note = NOTES / f'{text(version)}.md'
+            entry = git('ls-tree', '-r', commit, '--', str(note)).split()
+            if not entry or entry[0] not in (b'100644', b'100755') or git(
+                'show', f'{commit}:{note}'
+            ) != release_notes(history, version).encode():
+                raise ValueError(f'{commit}: missing or stale committed release note: {note}')
+        old, baseline, previous = versions, sources, history
+    return old, baseline, previous, released
 
 
 def main():
@@ -155,10 +207,12 @@ def main():
         old, baseline = snapshot(base)
         if old:
             previous_history = git('show', f'{base}:CHANGELOG.md').decode()
-            for label in HEADING.findall(previous_history):
-                previous = tuple(map(int, label.split('.')))
-                if release_notes(history, previous) != release_notes(previous_history, previous):
-                    raise ValueError(f'Cannot rewrite release history for platform-apps {label}')
+            preserve_history(history, previous_history)
+        elif args.check:
+            old, baseline, previous_history, released = bootstrap_baseline(base)
+            preserve_history(history, previous_history)
+            if documented != released | set(versions.values()):
+                raise ValueError('Changelog does not match verified initial releases and current candidates')
     if args.check:
         if args.base:
             changed = {key for key in sources if sources[key] != baseline.get(key)}
@@ -188,7 +242,7 @@ def main():
     history = history.rstrip() + f'\n\n## platform-apps {label}\n\n- {args.summary.strip()}\n'
     changelog.write_text(history)
     note.write_text(release_notes(history, new))
-    print(f'Prepared platform-apps {label}; run scripts/sync-catalog.py and review the diff')
+    print(f'Prepared platform-apps {label}; review the chart, changelog, and release-note diff')
 
 
 if __name__ == '__main__':

@@ -30,9 +30,6 @@ class Providers(unittest.TestCase):
             for dep in read(chart / "Chart.yaml").get("dependencies", [])
             if not dep["repository"].startswith("file://")
         }
-        for path in (R / "catalog/upstream").glob("*/v*/package.yaml"):
-            upstream = read(path)["spec"]["upstream"]
-            actual.add((upstream["repository"].rstrip("/"), upstream["chart"]))
         platform_values = read(C / "compositions/platform-apps/0/1/values.yaml")
         for recipe in platform_values["catalog"].values():
             source = recipe.get("source", {})
@@ -100,8 +97,7 @@ class Providers(unittest.TestCase):
         self.assertNotIn("dependencies", read(chart / "Chart.yaml"))
         self.assertFalse((chart / "Chart.lock").exists())
         self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.2")
-        package = read(R / "catalog/capabilities/secrets/v0/package.yaml")
-        self.assertEqual(package["metadata"]["version"], "0.1.2")
+        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.2")
 
         schema = Draft7Validator(json.loads((chart / "values.schema.json").read_text()))
         for removed_values in (
@@ -152,16 +148,16 @@ class Providers(unittest.TestCase):
         self.assertLess(verify, install)
         self.assertIn('helm upgrade --install sealed-fixture "$chart_path"', script)
 
-    def test_sealed_secrets_profile_opt_ins_use_platform_apps(self):
-        minimal = read(R / "profiles/minimal/values.yaml")
+    def test_sealed_secrets_bundle_fixture_uses_platform_apps(self):
+        minimal = read(R / "tests/fixtures/bundles/minimal.yaml")
         self.assertTrue(minimal["secrets"]["enabled"])
         self.assertNotIn("features", minimal["secrets"])
-        minimal_overlay = read(R / "profiles/minimal/platform-apps/sealed-secrets.yaml")
+        minimal_overlay = read(R / "tests/fixtures/platform-apps/minimal-sealed-secrets.yaml")
         self.assertTrue(minimal_overlay["enabled"])
         self.assertEqual(set(minimal_overlay["catalog"]), {"sealedSecrets"})
         self.assertTrue(minimal_overlay["catalog"]["sealedSecrets"]["enabled"])
 
-        management = read(R / "profiles/management.yaml")
+        management = read(R / "tests/fixtures/bundles/management.yaml")
         self.assertNotIn("features", management["secrets"])
         self.assertTrue(management["platform-apps"]["catalog"]["sealedSecrets"]["enabled"])
 
@@ -192,9 +188,7 @@ class Providers(unittest.TestCase):
         delivery_root = resolve_chart("delivery", PATHS)
         delivery_chart = read(delivery_root / "Chart.yaml")
         delivery_values = read(delivery_root / "values.yaml")
-        package = read(R / "catalog/capabilities/delivery/v3/package.yaml")
-        self.assertEqual(delivery_chart["version"], "3.0.1")
-        self.assertEqual(package["metadata"]["version"], delivery_chart["version"])
+        self.assertEqual(delivery_chart["version"], "3.0.2")
         self.assertNotIn("appVersion", delivery_chart)
         self.assertNotIn("dependencies", delivery_chart)
         self.assertFalse((delivery_root / "Chart.lock").exists())
@@ -222,7 +216,7 @@ class Providers(unittest.TestCase):
         self.assertFalse(argocd["values"]["configs"]["cm"]["create"])
         self.assertFalse(argocd["values"]["configs"]["rbac"]["create"])
 
-        minimal = read(R / "profiles/minimal/platform-apps/argocd.yaml")
+        minimal = read(R / "tests/fixtures/platform-apps/minimal-argocd.yaml")
         self.assertEqual(minimal["enabled"], True)
         self.assertEqual(set(minimal["catalog"]), {"argoCd"})
         self.assertTrue(minimal["catalog"]["argoCd"]["enabled"])
@@ -232,18 +226,18 @@ class Providers(unittest.TestCase):
              for name in ("server", "repoServer", "controller", "applicationSet")},
             {"server": 2, "repoServer": 2, "controller": 1, "applicationSet": 2},
         )
-        single_node = read(R / "profiles/minimal/platform-apps/argocd-single-node.yaml")
+        single_node = read(R / "tests/fixtures/platform-apps/minimal-argocd-single-node.yaml")
         self.assertEqual(
             {name: single_node["catalog"]["argoCd"]["values"][name]["replicas"]
              for name in ("server", "repoServer", "controller", "applicationSet")},
             {"server": 1, "repoServer": 1, "controller": 1, "applicationSet": 1},
         )
 
-        minimal_profile = read(R / "profiles/minimal/values.yaml")["delivery"]
-        self.assertTrue(minimal_profile["identity"]["enabled"])
-        self.assertNotIn("features", minimal_profile)
-        self.assertNotIn("argoCd", minimal_profile)
-        identity_overlay = read(R / "profiles/minimal/delivery-identity.yaml")
+        minimal_bundle = read(R / "tests/fixtures/bundles/minimal.yaml")["delivery"]
+        self.assertTrue(minimal_bundle["identity"]["enabled"])
+        self.assertNotIn("features", minimal_bundle)
+        self.assertNotIn("argoCd", minimal_bundle)
+        identity_overlay = read(R / "tests/fixtures/bundles/minimal-delivery-identity.yaml")
         self.assertIn(
             "resource.customizations.health.argoproj.io_Application",
             identity_overlay["delivery"]["argoCd"]["configs"]["cm"],
@@ -275,19 +269,20 @@ class Providers(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 schema.validate({"sealedSecretResources": {"test": dict(config, **bad)}})
 
-    def test_harbor_is_opt_in_and_not_a_local_package(self):
+    def test_harbor_is_not_a_supported_local_chart(self):
         for name in ("registry", "harbor", "zot"):
             with self.assertRaises(ValueError):
                 resolve_chart(name, PATHS)
-        record = read(R / "catalog/upstream/harbor/v2/package.yaml")
-        self.assertEqual(record["metadata"], {"name": "harbor", "version": "1.19.4"})
-        spec = record["spec"]
-        self.assertEqual(spec["upstream"]["appVersion"], "2.15.4")
-        self.assertEqual(spec["kubeVersion"], ">=1.34.0-0 <1.37.0-0")
-        self.assertTrue(spec["sourceOnly"])
-        self.assertTrue(spec["optIn"])
-        self.assertNotIn("chartPath", spec)
-        self.assertEqual([read(R / preset) for preset in spec["valuesPresets"]], [{}])
+        harbor = read(C / "compositions/platform-apps/0/1/values.yaml")["catalog"]["harbor"]
+        self.assertFalse(harbor["enabled"])
+        self.assertEqual(harbor["source"], {
+            "type": "helm",
+            "repositoryType": "http",
+            "url": "https://helm.goharbor.io",
+            "chart": "harbor",
+            "version": "1.19.4",
+        })
+        self.assertEqual(harbor["values"], {})
 
     def test_runtime_aligned_wrapper_streams(self):
         for name, app_version in {
@@ -326,12 +321,12 @@ class Providers(unittest.TestCase):
         }])
         self.assertIn("tls_key_file", server["ha"]["raft"]["config"])
         self.assertNotIn("tls_disable = 1", server["ha"]["raft"]["config"])
-        profiles = R / "profiles"
+        bundles = R / "tests/fixtures/bundles"
         for name in ("management", "workload", "standalone"):
-            with self.subTest(profile=name):
-                profile = read(profiles / f"{name}.yaml")
-                self.assertTrue(profile["platform-apps"]["catalog"]["externalSecrets"]["enabled"])
-                features = profile.get("secrets", {}).get("features", {})
+            with self.subTest(bundle=name):
+                bundle = read(bundles / f"{name}.yaml")
+                self.assertTrue(bundle["platform-apps"]["catalog"]["externalSecrets"]["enabled"])
+                features = bundle.get("secrets", {}).get("features", {})
                 self.assertNotIn("externalSecrets", features)
                 self.assertNotIn("openbao", features)
 

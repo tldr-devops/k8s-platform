@@ -1,5 +1,5 @@
-# Optional platform-apps overlay: restore the former minimal-profile VPA
-# subchart behavior (HEAD profiles/minimal/values.yaml autoscaling block)
+# Optional platform-apps overlay: configure the VPA
+# controller through the named catalog.vpa recipe
 # through the named catalog.vpa recipe instead of a capability subchart:
 #   autoscaling.features.vpa.enabled: true        -> catalog.vpa.enabled: true
 #   autoscaling.vpa.recommender.enabled: true     -> catalog.vpa.values.recommender.enabled: true
@@ -11,8 +11,7 @@
 # This file is opt-in only; the chart defaults stay passive
 # (catalog.vpa.enabled: false, catalog.vpa.values: {}).
 # VerticalPodAutoscaler CRs are not part of this overlay: they remain in the
-# minimal profile's autoscaling.verticalPodAutoscalers for the autoscaling
-# capability chart.
+# remain in the autoscaling capability chart's own values.
 enabled: true
 catalog:
   vpa:
