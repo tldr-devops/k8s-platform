@@ -1,20 +1,6 @@
 apiVersion: v2
 name: autoscaling
-description: Metrics Server for native HPA; cluster autoscaler remains provider-specific
+description: Platform VPA VerticalPodAutoscaler and KEDA ScaledObject resource templates; upstream metrics-server, KEDA, and VPA are installed as named platform-apps catalog pins
 type: application
-version: 0.1.0
+version: 0.1.1
 kubeVersion: '>=1.34.0-0 <1.37.0-0'
-dependencies:
-- name: metrics-server
-  version: 3.14.0
-  repository: https://kubernetes-sigs.github.io/metrics-server/
-  condition: features.metricsServer.enabled
-  alias: metricsServer
-- name: vpa
-  version: 5.2.0
-  repository: https://charts.fairwinds.com/stable
-  condition: features.vpa.enabled
-- name: keda
-  version: 2.21.1
-  repository: https://kedacore.github.io/charts
-  condition: features.keda.enabled

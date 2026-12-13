@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Package
 metadata:
   name: storage
-  version: 1.0.0
+  version: 1.0.1
 spec:
   chartPath: charts/capabilities/storage/v1
   status: unpublished

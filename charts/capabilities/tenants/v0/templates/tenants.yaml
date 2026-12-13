@@ -19,6 +19,7 @@
 {{- $_ := set $labels (printf "pod-security.kubernetes.io/%s" $mode) $p.security.tenantPolicy }}
 {{- $_ := set $labels (printf "pod-security.kubernetes.io/%s-version" $mode) $p.security.psaVersion }}
 {{- end }}
+{{- $guardrailAnnotations := mergeOverwrite (deepCopy $p.annotations.common) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm") }}
 ---
 apiVersion: v1
 kind: Namespace
@@ -27,13 +28,15 @@ metadata:
   labels:
     {{- toYaml $labels | nindent 4 }}
   annotations:
-    {{- toYaml (mergeOverwrite (deepCopy $p.annotations.common) (dict "helm.sh/resource-policy" "keep" "argocd.argoproj.io/sync-options" "Prune=confirm,Delete=confirm")) | nindent 4 }}
+    {{- toYaml $guardrailAnnotations | nindent 4 }}
 ---
 apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: tenant-quota
   namespace: {{ $name }}
+  annotations:
+    {{- toYaml $guardrailAnnotations | nindent 4 }}
 spec:
   hard:
     {{- toYaml (default $.Values.foundation.defaults.quota $tenant.quota) | nindent 4 }}
@@ -43,6 +46,8 @@ kind: LimitRange
 metadata:
   name: tenant-limits
   namespace: {{ $name }}
+  annotations:
+    {{- toYaml $guardrailAnnotations | nindent 4 }}
 spec:
   limits:
 {{- if $tenant.limits }}
@@ -92,6 +97,8 @@ kind: NetworkPolicy
 metadata:
   name: tenant-default-deny
   namespace: {{ $name }}
+  annotations:
+    {{- toYaml $guardrailAnnotations | nindent 4 }}
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -103,6 +110,8 @@ kind: NetworkPolicy
 metadata:
   name: tenant-dns
   namespace: {{ $name }}
+  annotations:
+    {{- toYaml $guardrailAnnotations | nindent 4 }}
 spec:
   podSelector: {}
   policyTypes: [Egress]

@@ -791,67 +791,30 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
+    "identity": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "enabled",
+        "namespaceOverride",
+        "argocdRelease"
+      ],
       "properties": {
-        "argoRollouts": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
+        "enabled": {
+          "type": "boolean"
         },
-        "argoWorkflows": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
+        "namespaceOverride": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
         },
-        "argoCd": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabled"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          }
+        "argocdRelease": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
         },
-        "flux": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabled"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          }
+        "dexEnabled": {
+          "type": "boolean"
         }
       }
-    },
-    "argoRollouts": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "argoWorkflows": {
-      "type": "object",
-      "additionalProperties": true
     },
     "workflowTemplates": {
       "type": "object",
@@ -901,11 +864,45 @@
     },
     "argoCd": {
       "type": "object",
-      "additionalProperties": true
-    },
-    "flux": {
-      "type": "object",
-      "additionalProperties": true
+      "additionalProperties": false,
+      "properties": {
+        "configs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cm": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "boolean",
+                  "number"
+                ]
+              },
+              "properties": {
+                "create": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "rbac": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "boolean",
+                  "number"
+                ]
+              },
+              "properties": {
+                "create": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "sso": {
       "type": "object",

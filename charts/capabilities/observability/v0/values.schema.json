@@ -795,18 +795,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "clickstackOperators": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
         "clickstack": {
           "type": "object",
           "additionalProperties": false,
@@ -818,41 +806,12 @@
           "required": [
             "enabled"
           ]
-        },
-        "opentelemetryOperator": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
         }
       }
-    },
-    "clickstackOperators": {
-      "type": "object",
-      "additionalProperties": true
     },
     "clickstack": {
       "type": "object",
       "additionalProperties": true
-    },
-    "opentelemetryOperator": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "telemetryAgent": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        }
-      }
     }
   }
 }

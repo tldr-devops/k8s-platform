@@ -41,10 +41,10 @@ Consistency in current source outweighs preserving the old coordinate for new ar
 
 | Chart packages | Source candidate | Propagation note |
 | --- | --- | --- |
-| `helpers`, `cache`, `secrets` | `0.7.1` | Candidate versions recorded at the decision time. |
+| `helpers`, `secrets` | `0.7.1` | Candidate versions recorded at the decision time. |
 | Directly changed components (`application`, `cloudflared`, `kafka`, `postgresql`, `rabbitmq`, `telemetry-agent`) and capability parents (`applications`, `databases`, `messaging`, `networking`, `observability`, `tenants`) | `0.7.2` | Includes changes to embedded dependencies. |
 | `connectivity` | `0.7.3` | Includes the nested `helpers` schema fix. |
-| `platform` | `0.7.5` | Pins `cache` and `secrets` at `0.7.1` and `connectivity` at `0.7.3`. |
+| `platform` | `0.7.5` | Pins `secrets` at `0.7.1` and `connectivity` at `0.7.3`. |
 | `platform-argocd`, `platform-fluxcd`, `platform-crossplane` | `0.7.0` | New provider package identities retain their initial candidate versions with updated helper pins and locks. |
 
 ### Helm lock regeneration and validation

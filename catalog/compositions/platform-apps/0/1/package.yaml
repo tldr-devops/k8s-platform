@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Package
 metadata:
   name: platform-apps
-  version: 0.1.0
+  version: 0.1.1
 spec:
   chartPath: charts/compositions/platform-apps/0/1
   status: unpublished

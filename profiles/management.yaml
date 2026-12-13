@@ -3,19 +3,19 @@ security:
   features:
     certManager:
       enabled: true
-    kyverno:
-      enabled: true
 secrets:
   enabled: true
-  features:
-    externalSecrets:
-      enabled: true
-    sealedSecrets:
-      enabled: true
 observability:
   enabled: true
-  features:
+platform-apps:
+  catalog:
+    sealedSecrets:
+      enabled: true
+    externalSecrets:
+      enabled: true
     opentelemetryOperator:
+      enabled: true
+    kyverno:
       enabled: true
 access:
   enabled: true

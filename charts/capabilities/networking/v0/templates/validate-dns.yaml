@@ -1,7 +1,0 @@
-{{- if .Values.features.externalDns.enabled -}}
-{{- if not .Values.global.platform.dns.public.enabled }}{{ fail "ExternalDNS requires global.platform.dns.public.enabled=true; internal DNS does not need ExternalDNS" }}{{ end -}}
-{{- if empty .Values.externalDns.domainFilters }}{{ fail "Set explicit networking.externalDns.domainFilters before enabling public DNS" }}{{ end -}}
-{{- $filter := printf "%s/dns-public=true" .Values.global.platform.labels.prefix -}}
-{{- if ne .Values.externalDns.labelFilter $filter }}{{ fail (printf "externalDns.labelFilter must equal %s to publish only approved public routes" $filter) }}{{ end -}}
-{{- if not (has "gateway-httproute" .Values.externalDns.sources) }}{{ fail "externalDns.sources must include gateway-httproute" }}{{ end -}}
-{{- end -}}

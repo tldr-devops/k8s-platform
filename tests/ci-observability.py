@@ -17,8 +17,22 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = 'observability'
+PLATFORM_APPS_VALUES = ROOT / 'charts/compositions/platform-apps/0/1/values.yaml'
 sys.path.insert(0,str(ROOT/'scripts'))
 from chart_paths import resolve_chart
+
+
+def install_catalog_chart(name, context):
+    catalog = yaml.safe_load(PLATFORM_APPS_VALUES.read_text())['catalog']
+    recipe = catalog[name]
+    source = recipe['source']
+    command = [
+        'helm', 'upgrade', '--install', recipe['release'], source['chart'],
+        '--repo', source['url'], '--version', str(source['version']),
+        '--kube-context', context, '-n', recipe['namespace'],
+        '--wait', '--timeout', '12m', '-f', '-',
+    ]
+    subprocess.run(command, input=yaml.safe_dump(recipe['values']), text=True, cwd=ROOT, check=True)
 
 
 def main():
@@ -51,11 +65,13 @@ def main():
             subprocess.run(cmd, input=yaml.safe_dump(values) if values is not None else None,
                            text=True, cwd=ROOT, check=True)
         helm('certificates', 'security', '--set', 'features.certManager.enabled=true')
-        helm('observability-operators', 'observability', '--set', 'features.clickstackOperators.enabled=true',
-             '--set', 'features.opentelemetryOperator.enabled=true')
+        install_catalog_chart('clickstackOperators', args.context)
         for crd in ['clickhouseclusters.clickhouse.com','keeperclusters.clickhouse.com',
-                    'mongodbcommunity.mongodbcommunity.mongodb.com','opentelemetrycollectors.opentelemetry.io']:
+                    'mongodbcommunity.mongodbcommunity.mongodb.com']:
             subprocess.run(kubectl + ['wait', '--for=condition=Established', 'crd/'+crd, '--timeout=180s'], check=True)
+        install_catalog_chart('opentelemetryOperator', args.context)
+        subprocess.run(kubectl + ['wait', '--for=condition=Established',
+                                  'crd/opentelemetrycollectors.opentelemetry.io', '--timeout=180s'], check=True)
         helm('clickstack', 'observability', values={'features': {'clickstack': {'enabled': True}},
              'clickstack': {'clickstack': {'secrets': secret_values}}})
         helm('platform-telemetry', 'telemetry-agent', values={'global': {'clusterName': 'ci', 'environment': 'test'},

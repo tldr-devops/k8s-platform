@@ -5,6 +5,7 @@
 {{- if or (not (hasKey $route "enabled")) $route.enabled }}
 {{- $exposure := default "private" $route.exposure }}
 {{- $gw := index $p.network.gateways $exposure }}
+{{- if and (eq $exposure "public") (not $.Values.routing.publicEnabled) }}{{ fail (printf "Route %s uses the public gateway but routing.publicEnabled is false; public routing is an explicit opt-in" $name) }}{{ end }}
 {{- if not $gw.enabled }}{{ fail (printf "Route %s references a disabled gateway" $name) }}{{ end }}
 {{- if and (eq $route.auth "oidc") (not $p.tls.enabled) }}{{ fail "OIDC routes require TLS" }}{{ end }}
 {{- if and (eq $route.auth "external") (not $.Values.routing.externalAuthEnabled) }}{{ fail "ExternalAuth requires explicit routing.externalAuthEnabled and experimental Gateway CRDs" }}{{ end }}

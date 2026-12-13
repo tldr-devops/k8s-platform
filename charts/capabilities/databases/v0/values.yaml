@@ -148,33 +148,9 @@ global:
     cloud:
       provider: generic
       region: ''
-features:
-  cloudnativePg:
-    enabled: false
-  barmanCloud:
-    enabled: false
-  perconaMysql:
-    enabled: false
-  clickhouseOperator:
-    enabled: false
-  perconaMongo:
-    enabled: false
-cloudnativePg:
-  fullnameOverride: cnpg
-  config:
-    clusterWide: true
-  monitoring:
-    podMonitorEnabled: false
-barmanCloud:
-  fullnameOverride: barman-cloud
-perconaMysql: {}
-postgresql:
-  enabled: false
 mysqlInstances: {}
-clickhouseOperator: {}
 clickhouseInstances: {}
 keeperInstances: {}
-perconaMongo: {}
 mongoInstances: {}
 mongoBackups: {}
 mongoRestores: {}

@@ -24,6 +24,16 @@ a narrowly scoped `privileged` namespace; keep tenant apps out of it. An adminis
 must review an exception before changing namespace class. Built-in namespaces are
 not tenant candidates, and Cilium/CSI/kernel agents keep their own host privileges.
 
+For tenant namespaces, the Namespace, `tenant-quota`, `tenant-limits`,
+`tenant-default-deny` and `tenant-dns` carry `helm.sh/resource-policy: keep` and
+Argo CD `Prune=confirm,Delete=confirm`, so pruning the Namespace cannot silently
+leave an unenforced namespace. The developer Role/RoleBinding and conditional
+`tenant-explicit-access` are deliberately not retained, so removing a tenant or
+clearing its groups/extra rules prunes stale grants and allowances normally.
+Retained guardrails are removed only by explicit, reviewed platform-admin
+cleanup when a tenant is retired or `networkPolicy: false` is set; rendering the
+new release alone does not delete them. See the tenants chart README.
+
 | Workload default | Effective behavior |
 | --- | --- |
 | PSA `restricted`, version `v1.34` | Restricts privileged containers, host namespaces/paths, capabilities and seccomp. All enforce/warn/audit versions are pinned. |

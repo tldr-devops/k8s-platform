@@ -1,0 +1,11 @@
+# Optional first-stage overlay for the minimal Authentik PostgreSQL path.
+# It installs only the exact existing CloudNativePG and Barman controller
+# catalog sources. Apply the standalone postgresql instance package separately
+# after these CRDs/controllers are ready; enable Authentik only after the
+# database and its credential/CA Secrets are ready.
+enabled: true
+catalog:
+  cloudnativePg:
+    enabled: true
+  barmanCloud:
+    enabled: true

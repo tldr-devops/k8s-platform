@@ -791,93 +791,6 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cloudnativePg": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "barmanCloud": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "perconaMysql": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "clickhouseOperator": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "perconaMongo": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabled"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          }
-        }
-      }
-    },
-    "cloudnativePg": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "barmanCloud": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "perconaMysql": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "postgresql": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        }
-      }
-    },
     "mysqlInstances": {
       "type": "object",
       "additionalProperties": {
@@ -896,10 +809,6 @@
           }
         }
       }
-    },
-    "clickhouseOperator": {
-      "type": "object",
-      "additionalProperties": true
     },
     "clickhouseInstances": {
       "type": "object",
@@ -946,10 +855,6 @@
         "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
         "maxLength": 63
       }
-    },
-    "perconaMongo": {
-      "type": "object",
-      "additionalProperties": true
     },
     "mongoInstances": {
       "type": "object",

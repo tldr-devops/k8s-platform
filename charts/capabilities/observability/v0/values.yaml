@@ -149,13 +149,8 @@ global:
       provider: generic
       region: ''
 features:
-  clickstackOperators:
-    enabled: false
   clickstack:
     enabled: false
-  opentelemetryOperator:
-    enabled: false
-clickstackOperators: {}
 clickstack:
   fullnameOverride: clickstack
   clickstack:
@@ -224,13 +219,3 @@ clickstack:
     ports:
       fluentd:
         enabled: false
-opentelemetryOperator:
-  manager:
-    createRbacPermissions: false
-  admissionWebhooks:
-    certManager:
-      enabled: true
-    autoGenerateCert:
-      enabled: false
-telemetryAgent:
-  enabled: false

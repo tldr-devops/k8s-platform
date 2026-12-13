@@ -2,8 +2,8 @@ apiVersion: v2
 name: platform-apps
 description: Passive application catalog with native Argo CD and Flux delivery
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: 0.1.0
 annotations:
   category: compositions
   stability: preview

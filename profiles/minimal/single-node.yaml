@@ -11,28 +11,12 @@ global:
       enabled: false
       minReplicas: 1
       maxReplicas: 1
-access:
-  authentik:
-    server:
-      replicas: 1
-      pdb: {enabled: false}
-    worker:
-      replicas: 1
-      pdb: {enabled: false}
-delivery:
-  argoCd:
-    server: {replicas: 1}
-    repoServer: {replicas: 1}
-    controller: {replicas: 1}
-    applicationSet: {replicas: 1}
-databases:
-  postgresql:
-    services:
-      postgresql:
-        authentik-db:
-          instances: 1
-          synchronousReplicas: 0
-connectivity:
-  cloudflared:
-    replicas: 1
-    availability: {pdb: false}
+postgresql:
+  services:
+    postgresql:
+      authentik-db:
+        instances: 1
+        synchronousReplicas: 0
+cloudflared:
+  replicas: 1
+  availability: {pdb: false}

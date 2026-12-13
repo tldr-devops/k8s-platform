@@ -4,7 +4,7 @@ The catalog does not change the host and does not claim existing Helm releases. 
 
 ## Cilium
 
-For a new cluster, first bootstrap the CNI, then GitOps. Example upstream values: `profiles/minimal/cilium-k0s.yaml`. A real API endpoint, custom CNI, disabled kube-proxy, and correct podCIDR/runtime/host modules are needed. For an installed Cilium, first compare the Helm release name/namespace/values and the owner of resources. Do not include a second CNI release from the root Application. `kube-system` remains a system namespace; userns/PSA workload policies do not apply to Cilium/CSI. Tailscale + Cilium kube-proxy replacement uses `socketLB.hostNamespaceOnly`.
+For a new cluster, first bootstrap the CNI, then GitOps. Example upstream values: `profiles/minimal/platform-apps/cilium-k0s.yaml` (applied to platform-apps as `catalog.cilium`). A real API endpoint, custom CNI, disabled kube-proxy, and correct podCIDR/runtime/host modules are needed. For an installed Cilium, first compare the Helm release name/namespace/values and the owner of resources. Do not include a second CNI release from the root Application. `kube-system` remains a system namespace; userns/PSA workload policies do not apply to Cilium/CSI. Tailscale + Cilium kube-proxy replacement uses `socketLB.hostNamespaceOnly`.
 
 Gateway API CRDs are installed before Cilium/Gateway resources; the pinned standard bundle is `vendor/gateway-api/standard-install.yaml`. Experimental ExternalAuth is disabled by default. Cilium 1.20 requires Gateway API at least 1.6.1.
 

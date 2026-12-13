@@ -1,0 +1,29 @@
+# Optional platform-apps overlay: preserve the former minimal-profile
+# Tailscale enablement (HEAD profiles/minimal/values.yaml:
+# connectivity.features.tailscale.enabled=true) through the named
+# catalog.tailscaleOperator recipe instead of a connectivity subchart:
+#   connectivity.features.tailscale.enabled: true
+#                                             -> catalog.tailscaleOperator.enabled: true
+# Namespace connectivity preserves the consumer's pre-created
+# operator-oauth Secret namespace and the tenants privileged-namespace
+# policy for connectivity. Recipe values stay at the chart defaults,
+# which are exactly the former connectivity chart's tailscale block:
+# reference-only OAuth (oauthSecretVolume secret operator-oauth, no
+# inline clientId/clientSecret/audience), API-server proxy and
+# impersonation mode "false", IngressClass disabled. The platform-apps
+# validate.yaml Tailscale guard rejects any deviation from the OAuth
+# and API-proxy/impersonation rules above.
+# Explicit adoption only. Review the installed release name, values,
+# CRDs and ownership FIRST; do not let Argo/Flux and a manually
+# installed tailscale-operator own the same release. The operator
+# manages CRDs as templates: review CRD changes on upgrade and do not
+# remove an installed operator/its CRDs with a destructive prune.
+# Tailscale proxy pods require infrastructure privileges in the
+# connectivity namespace; never grant tenant workloads access there.
+# Chart defaults stay passive (catalog.tailscaleOperator.enabled:
+# false, namespace tailscale); this overlay is opt-in only.
+enabled: true
+catalog:
+  tailscaleOperator:
+    enabled: true
+    namespace: connectivity

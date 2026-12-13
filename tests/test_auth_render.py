@@ -1,6 +1,6 @@
-"""Security contracts across the real pinned Authentik and Argo chart renders.
+"""Security contracts for the identity-only access and delivery charts.
 
-Run after Helm dependency build. These tests do not claim a live OIDC login.
+These tests do not claim a live OIDC login or render upstream controllers.
 """
 import copy
 import json
@@ -39,9 +39,6 @@ class AuthenticationRenderTests(unittest.TestCase):
     def setUpClass(cls):
         if not HELM:
             raise unittest.SkipTest("Helm required; set HELM or install Helm")
-        for chart in ("access", "delivery"):
-            if not list((resolve_chart(chart) / "charts").glob("*.tgz")):
-                raise unittest.SkipTest("Run Helm dependency build for access and delivery")
         cls.identity = copy.deepcopy(yaml.safe_load(
             (resolve_chart("access") / "values.yaml").read_text())["global"]["platform"]["identity"])
         cls.identity.update(enabled=True, baseURL="https://auth.example.test")
@@ -49,10 +46,20 @@ class AuthenticationRenderTests(unittest.TestCase):
 
     def values(self, chart):
         values = {"global": {"platform": {"identity": copy.deepcopy(self.identity)}}}
-        feature = "authentik" if chart == "access" else "argoCd"
-        values["features"] = {feature: {"enabled": True}}
         if chart == "access":
-            values["authentik"] = {"authentik": {"existingSecret": {"secretName": "authentik-config"}}}
+            # Identity-only access chart: gate is identity.enabled, and the
+            # former upstream authentik values now live in the platform-apps
+            # catalog.authentik recipe (existingSecret set there).
+            values.pop("features", None)
+            values["identity"] = {"enabled": True, "namespaceOverride": "access", "authentikRelease": "authentik"}
+        else:
+            # Delivery owns only identity ConfigMaps and policies. The Argo CD
+            # controller is installed independently by the platform-apps recipe.
+            values["identity"] = {
+                "enabled": True,
+                "namespaceOverride": "argocd",
+                "argocdRelease": "argocd",
+            }
         return values
 
     def render(self, chart, values, success=True):
@@ -84,6 +91,15 @@ class AuthenticationRenderTests(unittest.TestCase):
         self.assertEqual(rbac[0]["data"]["policy.default"], "role:none")
         self.assertIn("applications, get, platform/*, allow", rbac[0]["data"]["policy.csv"])
         self.assertNotIn("role:readonly", rbac[0]["data"]["policy.csv"])
+
+    def test_minimal_delivery_identity_overlay_preserves_health_customization(self):
+        overlay = yaml.safe_load((ROOT / "profiles/minimal/delivery-identity.yaml").read_text())
+        values = self.values("delivery")
+        values["argoCd"] = overlay["delivery"]["argoCd"]
+        docs = self.render("delivery", values)
+        cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "argocd-cm")
+        key = "resource.customizations.health.argoproj.io_Application"
+        self.assertEqual(cm["data"][key], overlay["delivery"]["argoCd"]["configs"]["cm"][key])
 
     def test_blueprint_requires_group_mfa_and_exact_callback(self):
         docs = self.render("access", self.values("access"))
@@ -123,6 +139,8 @@ class AuthenticationRenderTests(unittest.TestCase):
         self.assertEqual(login_mfa["attrs"]["not_configured_action"], "configure")
         self.assertEqual(len([e for e in bp["entries"] if e["model"] == "authentik_policies.policybinding"]), 2)
         self.assertFalse(any(d["kind"] == "Secret" and d["metadata"]["name"] == "authentik-config" for d in docs))
+        # Identity-only chart: no upstream Authentik workloads are bundled.
+        self.assertFalse(any(d["kind"] in ("Deployment", "StatefulSet", "Job") for d in docs))
         sa = next(d for d in docs if d["kind"] == "ServiceAccount")
         self.assertFalse(sa["automountServiceAccountToken"])
 
@@ -140,8 +158,13 @@ class AuthenticationRenderTests(unittest.TestCase):
 
     def test_identity_namespace_mismatch_rejected(self):
         values = self.values("access")
-        values["authentik"]["namespaceOverride"] = "wrong-namespace"
+        values["identity"]["namespaceOverride"] = "wrong-namespace"
         self.assertIn("must match", self.render("access", values, success=False))
+
+    def test_default_identity_renders_nothing(self):
+        for chart in ("access", "delivery"):
+            with self.subTest(chart=chart):
+                self.assertEqual(self.render(chart, {}), [])
 
     def test_disabled_identity_has_no_broken_blueprint_volume(self):
         values = self.values("access")
@@ -150,17 +173,29 @@ class AuthenticationRenderTests(unittest.TestCase):
         cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "platform-authentik-applications")
         self.assertEqual(cm["data"], {})
 
-    def test_argocd_network_pairs_match_real_pod_labels(self):
+    def test_argocd_network_selectors_match_platform_apps_release_labels(self):
         values = self.values("delivery")
         values["networkPolicy"] = {"enabled": True, "gitHosts": ["git.example.test"]}
         docs = self.render("delivery", values)
         policy = next(d for d in docs if d["kind"] == "CiliumNetworkPolicy")
-        pods = {}
-        for doc in docs:
-            if doc["kind"] in ("Deployment", "StatefulSet", "Job"):
-                labels = dict(doc["spec"]["template"]["metadata"]["labels"])
-                labels["io.kubernetes.pod.namespace"] = doc["metadata"]["namespace"]
-                pods[labels["app.kubernetes.io/component"]] = labels
+        catalog = yaml.safe_load((ROOT / "charts/compositions/platform-apps/0/1/values.yaml").read_text())
+        recipe = catalog["catalog"]["argoCd"]
+        self.assertEqual(recipe["release"], values["identity"]["argocdRelease"])
+        self.assertEqual(recipe["namespace"], values["identity"]["namespaceOverride"])
+        components = (
+            "server", "application-controller", "applicationset-controller",
+            "notifications-controller", "repo-server", "redis", "redis-secret-init",
+        )
+        pods = {
+            component: {
+                "io.kubernetes.pod.namespace": recipe["namespace"],
+                "app.kubernetes.io/part-of": "argocd",
+                "app.kubernetes.io/instance": recipe["release"],
+                "app.kubernetes.io/component": component,
+            }
+            for component in components
+        }
+        self.assertFalse(any(d["kind"] in ("Deployment", "StatefulSet", "Job") for d in docs))
 
         def matches(selector, labels):
             key = lambda k: k.removeprefix("k8s:")
@@ -212,6 +247,16 @@ class AuthenticationRenderTests(unittest.TestCase):
         self.assertEqual(auth["ingress"], [])
         self.assertFalse(any("toEntities" in e for e in auth["egress"]))
         self.assertNotIn("world", yaml.safe_dump(policies))
+        # Selector must match the platform-apps catalog.authentik release
+        # (release `authentik`, upstream server component `server`), not the
+        # identity chart's own release name.
+        self.assertEqual(
+            auth["endpointSelector"]["matchLabels"]["k8s:app.kubernetes.io/instance"], "authentik")
+        ingress = next(p["spec"] for p in policies if p["metadata"]["name"].endswith("authentik-ingress"))
+        self.assertEqual(
+            ingress["endpointSelector"]["matchLabels"]["k8s:app.kubernetes.io/component"], "server")
+        self.assertEqual(
+            ingress["endpointSelector"]["matchLabels"]["k8s:app.kubernetes.io/instance"], "authentik")
 
 
 if __name__ == "__main__":

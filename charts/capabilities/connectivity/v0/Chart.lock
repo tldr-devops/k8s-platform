@@ -1,9 +1,0 @@
-dependencies:
-- name: tailscale-operator
-  repository: https://pkgs.tailscale.com/helmcharts
-  version: 1.104.7
-- name: cloudflared
-  repository: file://../../../integrations/cloudflared/v2026
-  version: 2026.0.0
-digest: sha256:27ab8cb7e1068a9ca27e37464f256e7fa631238fd07fbbf093ced41d561adf86
-generated: "2026-12-10T20:43:01.993119693Z"

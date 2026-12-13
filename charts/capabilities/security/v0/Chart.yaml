@@ -1,8 +1,8 @@
 apiVersion: v2
 name: security
-description: Certificate lifecycle and admission policy operators
+description: Certificate, admission policy and Kyverno ClusterPolicy resources; cert-manager remains the pinned OCI subchart while Kyverno and Trivy Operator are installed as named platform-apps catalog pins
 type: application
-version: 0.1.0
+version: 0.1.1
 kubeVersion: '>=1.34.0-0 <1.37.0-0'
 dependencies:
 - name: cert-manager
@@ -10,12 +10,3 @@ dependencies:
   repository: oci://quay.io/jetstack/charts
   condition: features.certManager.enabled
   alias: certManager
-- name: kyverno
-  version: 3.10.0
-  repository: https://kyverno.github.io/kyverno/
-  condition: features.kyverno.enabled
-- name: trivy-operator
-  alias: trivyOperator
-  version: 0.32.1
-  repository: https://aquasecurity.github.io/helm-charts/
-  condition: features.trivyOperator.enabled

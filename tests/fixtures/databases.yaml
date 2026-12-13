@@ -1,3 +1,40 @@
-features:
-  cloudnativePg:
-    enabled: true
+mysqlInstances:
+  example-mysql:
+    namespace: demo
+    spec:
+      crVersion: 1.15.0
+mysqlBackups:
+  example-mysql-backup:
+    namespace: demo
+    spec:
+      clusterName: example-mysql
+mysqlRestores:
+  example-mysql-restore:
+    namespace: demo
+    spec:
+      backupName: example-mysql-backup
+clickhouseInstances:
+  example-clickhouse:
+    namespace: demo
+    spec:
+      configuration: {}
+keeperInstances:
+  example-keeper:
+    namespace: demo
+    spec:
+      configuration: {}
+mongoInstances:
+  example-mongo:
+    namespace: demo
+    spec:
+      crVersion: 1.23.0
+mongoBackups:
+  example-mongo-backup:
+    namespace: demo
+    spec:
+      clusterName: example-mongo
+mongoRestores:
+  example-mongo-restore:
+    namespace: demo
+    spec:
+      backupName: example-mongo-backup

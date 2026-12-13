@@ -149,13 +149,8 @@ global:
       provider: generic
       region: ''
 features:
-  cilium:
-    enabled: false
   envoyGateway:
     enabled: false
-  externalDns:
-    enabled: false
-cilium: {}
 envoyGateway:
   config:
     envoyGateway:
@@ -166,15 +161,10 @@ envoyGateway:
             type: GatewayNamespace
   crds:
     enabled: false
-externalDns:
-  policy: upsert-only
-  sources:
-  - gateway-httproute
-  labelFilter: platform.example.org/dns-public=true
-  domainFilters: []
 gateways: {}
 httpRoutes: {}
 routing:
   enabled: false
+  publicEnabled: false
   externalAuthEnabled: false
   ciliumBackendPolicies: true

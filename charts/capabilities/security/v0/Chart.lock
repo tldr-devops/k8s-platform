@@ -2,11 +2,5 @@ dependencies:
 - name: cert-manager
   repository: oci://quay.io/jetstack/charts
   version: 1.21.3
-- name: kyverno
-  repository: https://kyverno.github.io/kyverno/
-  version: 3.10.0
-- name: trivy-operator
-  repository: https://aquasecurity.github.io/helm-charts/
-  version: 0.32.1
-digest: sha256:ea29860dd14a275f85153577447a11aea6186df84221668b1a3586cca5fdc83a
-generated: "2026-11-28T19:24:58.340353135+01:00"
+digest: sha256:ecf05307a0ac3793221f7f74d0b357b2cbdfe2d3018899a97e3a38d87944b874
+generated: "2026-12-13T02:59:11.837501Z"

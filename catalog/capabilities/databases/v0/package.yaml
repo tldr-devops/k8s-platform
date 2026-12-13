@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Package
 metadata:
   name: databases
-  version: 0.1.0
+  version: 0.1.1
 spec:
   chartPath: charts/capabilities/databases/v0
   status: unpublished

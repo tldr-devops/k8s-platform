@@ -1,24 +1,15 @@
 apiVersion: v2
 name: networking
-description: CNI, Gateway API controller and DNS integrations
+description: Gateway API routing, route and internal-DNS templates plus the Envoy Gateway controller; Cilium CNI and ExternalDNS are installed as named platform-apps catalog pins
 type: application
-version: 0.1.0
+version: 0.1.1
 kubeVersion: '>=1.34.0-0 <1.37.0-0'
 dependencies:
 - name: helpers
   version: 0.1.0
   repository: file://../../../libraries/helpers/v0
-- name: cilium
-  version: 1.20.5
-  repository: https://helm.cilium.io
-  condition: features.cilium.enabled
 - name: gateway-helm
   version: 1.10.0
   repository: oci://docker.io/envoyproxy
   condition: features.envoyGateway.enabled
   alias: envoyGateway
-- name: external-dns
-  version: 1.23.0
-  repository: https://kubernetes-sigs.github.io/external-dns/
-  condition: features.externalDns.enabled
-  alias: externalDns

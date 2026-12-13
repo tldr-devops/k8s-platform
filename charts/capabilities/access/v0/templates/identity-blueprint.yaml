@@ -1,10 +1,7 @@
-{{- if .Values.features.authentik.enabled -}}
+{{- if .Values.identity.enabled -}}
 {{- $identity := .Values.global.platform.identity -}}
 {{- $oidc := $identity.argocd -}}
-{{- $namespace := default .Release.Namespace .Values.authentik.namespaceOverride -}}
-{{- if not (has .Values.blueprint.configMapName .Values.authentik.blueprints.configMaps) }}
-{{- fail "authentik.blueprints.configMaps must contain blueprint.configMapName" }}
-{{- end -}}
+{{- $namespace := default .Release.Namespace .Values.identity.namespaceOverride -}}
 {{- if $identity.enabled -}}
 {{- if or (not (hasPrefix "https://" $identity.baseURL)) (not (hasPrefix "https://" $oidc.url)) }}
 {{- fail "Authentik SSO requires HTTPS global.platform.identity.baseURL and identity.argocd.url" }}
@@ -12,7 +9,7 @@
 {{- range $url := list $identity.baseURL $oidc.url -}}
 {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" $url) }}{{ fail "Managed SSO URLs must be HTTPS origins with no path prefix, query or fragment" }}{{ end -}}
 {{- end -}}
-{{- if ne $namespace $identity.namespace }}{{ fail "authentik.namespaceOverride must match global.platform.identity.namespace" }}{{ end -}}
+{{- if ne $namespace $identity.namespace }}{{ fail "identity.namespaceOverride must match global.platform.identity.namespace" }}{{ end -}}
 {{- if eq $oidc.adminsGroup $oidc.viewersGroup }}{{ fail "Argo administrator and viewer groups must differ" }}{{ end -}}
 {{- $expectedIssuer := printf "%s/application/o/%s/" (trimSuffix "/" $identity.baseURL) $oidc.applicationSlug -}}
 {{- if and $identity.issuerURL (ne $identity.issuerURL $expectedIssuer) }}{{ fail "Managed Authentik blueprint uses per-provider issuer; identity.issuerURL must match baseURL/application/o/applicationSlug/" }}{{ end -}}

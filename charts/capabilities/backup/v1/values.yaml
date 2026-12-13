@@ -148,12 +148,6 @@ global:
     cloud:
       provider: generic
       region: ''
-features:
-  velero:
-    enabled: false
-velero:
-  credentials:
-    existingSecret: velero-credentials
 schedules: {}
 backupStorageLocations: {}
 restores: {}

@@ -1,7 +1,154 @@
-# Passive by default. Select a preset and provide cluster topology before use.
 enabled: false
-preset: ""
-
+global:
+  clusterName: example
+  environment: production
+  domain: example.invalid
+  storageClass: ''
+  gatewayName: private
+  gatewayNamespace: networking
+  issuerName: ''
+  platform:
+    identity:
+      enabled: false
+      provider: authentik
+      namespace: access
+      baseURL: ''
+      issuerURL: ''
+      clientId: ''
+      argocd:
+        namespace: argocd
+        url: ''
+        clientId: argocd
+        applicationSlug: argocd
+        adminsGroup: platform-admins
+        viewersGroup: platform-viewers
+        projects:
+        - platform
+        clientSecretRef:
+          name: argocd-oidc
+          key: clientSecret
+        rootCA: ''
+    secrets:
+      storeName: ''
+      storeKind: ClusterSecretStore
+    backup:
+      retention: 30d
+      storageLocation: default
+      required: true
+    telemetry:
+      namespace: observability
+      endpoint: ''
+      apiKeySecretName: ''
+      caSecretName: ''
+      enabled: false
+      protocol: http/protobuf
+      logs: true
+      metrics: true
+      traces: true
+    registry:
+      prefix: ''
+      imagePullSecrets: []
+    scheduling:
+      nodeSelector: {}
+      tolerations: []
+      runtimeClassName: ''
+      priorityClassName: ''
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+    availability:
+      replicas: 2
+      mode: highAvailability
+      pdb:
+        enabled: true
+        maxUnavailable: 1
+    security:
+      tenantPolicy: restricted
+      psaVersion: v1.34
+      readOnlyRootFilesystem: true
+      automountServiceAccountToken: false
+      userNamespaces:
+        enabled: false
+    labels:
+      prefix: platform.example.org
+      common: {}
+    annotations:
+      common: {}
+    tenancy:
+      tenant: ''
+      owner: ''
+      costCenter: ''
+      dataClassification: internal
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+        ephemeral-storage: 64Mi
+      limits:
+        cpu: '1'
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 6
+      cpuTarget: 70
+      vpaMode: 'Off'
+    network:
+      clusterDomain: cluster.local
+      gateways:
+        private:
+          enabled: true
+          name: private
+          namespace: networking
+          className: platform-private
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: tailscale
+          serviceName: cilium-gateway-private
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+        public:
+          enabled: true
+          name: public
+          namespace: networking
+          className: platform-public
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: ''
+          serviceName: cilium-gateway-public
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+      routes: {}
+    tls:
+      enabled: true
+      mode: existingSecret
+      issuerRef:
+        name: ''
+        kind: ClusterIssuer
+      privateSecretName: gateway-private-tls
+      publicSecretName: gateway-public-tls
+    dns:
+      internal:
+        enabled: false
+        zone: ''
+        namespace: kube-system
+        configMapName: platform-dns-routes
+        ttl: 30
+        targets:
+          private: ''
+          public: ''
+      public:
+        enabled: false
+    cloud:
+      provider: generic
+      region: ''
+preset: ''
 catalog:
   gatewayCrdsGit:
     enabled: false
@@ -10,8 +157,8 @@ catalog:
     release: gateway-crds
     source:
       type: git-helm
-      url: ""
-      revision: ""
+      url: ''
+      revision: ''
       path: charts/crds/gateway-crds/v1
     values: {}
   otelCollectorHelmDaemonSet:
@@ -21,14 +168,700 @@ catalog:
     release: otel-collector
     source:
       type: helm
-      url: ""
+      url: ''
       chart: opentelemetry-collector
-      version: ""
+      version: ''
       repositoryType: http
     values:
       mode: daemonset
-
-# Named application inventories are separate from cluster topology. Keys must
-# correspond to a clusters[].name entry.
+  argoCd:
+    enabled: false
+    name: argocd
+    namespace: argocd
+    release: argocd
+    source:
+      type: helm
+      repositoryType: http
+      url: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      version: 10.18.2
+    values:
+      fullnameOverride: argocd
+      namespaceOverride: argocd
+      dex:
+        enabled: false
+      configs:
+        cm:
+          create: false
+          admin.enabled: false
+          users.anonymous.enabled: false
+          exec.enabled: false
+        rbac:
+          create: false
+          policy.default: role:none
+      server:
+        ingress:
+          enabled: false
+        service:
+          type: ClusterIP
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+      controller:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+      repoServer:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+      redis:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      applicationSet:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      notifications:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      redisSecretInit:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+  argoRollouts:
+    enabled: false
+    name: argo-rollouts
+    namespace: argo-rollouts
+    release: argo-rollouts
+    source:
+      type: helm
+      repositoryType: http
+      url: https://argoproj.github.io/argo-helm
+      chart: argo-rollouts
+      version: 2.43.12
+    values: {}
+  argoWorkflows:
+    enabled: false
+    name: argo-workflows
+    namespace: argo-workflows
+    release: argo-workflows
+    source:
+      type: helm
+      repositoryType: http
+      url: https://argoproj.github.io/argo-helm
+      chart: argo-workflows
+      version: 2.0.18
+    values:
+      crds:
+        full: false
+  authentik:
+    enabled: false
+    name: authentik
+    namespace: access
+    release: authentik
+    source:
+      type: helm
+      repositoryType: http
+      url: https://charts.goauthentik.io
+      chart: authentik
+      version: 2026.8.5
+    values:
+      postgresql:
+        enabled: false
+      authentik:
+        existingSecret:
+          secretName: ''
+        secret_key: ''
+        postgresql:
+          password: ''
+        error_reporting:
+          enabled: false
+      server:
+        replicas: 2
+        pdb:
+          enabled: true
+          maxUnavailable: 1
+        serviceAccountName: authentik-runtime
+        automountServiceAccountToken: false
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        containerSecurityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: media
+          emptyDir:
+            sizeLimit: 128Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: media
+          mountPath: /media
+      worker:
+        replicas: 2
+        pdb:
+          enabled: true
+          maxUnavailable: 1
+        serviceAccountName: authentik-runtime
+        automountServiceAccountToken: false
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        containerSecurityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: media
+          emptyDir:
+            sizeLimit: 128Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: media
+          mountPath: /media
+      serviceAccount:
+        create: false
+      namespaceOverride: access
+      global:
+        fullnameOverride: authentik
+      blueprints:
+        configMaps:
+        - platform-authentik-applications
+  barmanCloud:
+    enabled: false
+    name: barman-cloud
+    namespace: cnpg-system
+    release: barman-cloud
+    source:
+      type: helm
+      repositoryType: http
+      url: https://cloudnative-pg.github.io/charts
+      chart: plugin-barman-cloud
+      version: 0.9.0
+    values:
+      fullnameOverride: barman-cloud
+  cilium:
+    enabled: false
+    name: cilium
+    namespace: kube-system
+    release: cilium
+    source:
+      type: helm
+      repositoryType: http
+      url: https://helm.cilium.io
+      chart: cilium
+      version: 1.20.5
+    values: {}
+  clickhouseOperator:
+    enabled: false
+    name: clickhouse-operator
+    namespace: clickhouse-system
+    release: clickhouse-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://helm.altinity.com
+      chart: altinity-clickhouse-operator
+      version: 0.27.4
+    values: {}
+  clickstackOperators:
+    enabled: false
+    name: clickstack-operators
+    namespace: observability
+    release: clickstack-operators
+    source:
+      type: helm
+      repositoryType: http
+      url: https://clickhouse.github.io/ClickStack-helm-charts
+      chart: clickstack-operators
+      version: 1.1.1
+    values: {}
+  cloudnativePg:
+    enabled: false
+    name: cloudnative-pg
+    namespace: cnpg-system
+    release: cnpg
+    source:
+      type: helm
+      repositoryType: http
+      url: https://cloudnative-pg.github.io/charts
+      chart: cloudnative-pg
+      version: 0.29.2
+    values:
+      fullnameOverride: cnpg
+      config:
+        clusterWide: true
+      monitoring:
+        podMonitorEnabled: false
+  externalDns:
+    enabled: false
+    name: external-dns
+    namespace: external-dns
+    release: external-dns
+    source:
+      type: helm
+      repositoryType: http
+      url: https://kubernetes-sigs.github.io/external-dns/
+      chart: external-dns
+      version: 1.23.0
+    values:
+      policy: upsert-only
+      sources:
+      - gateway-httproute
+      labelFilter: platform.example.org/dns-public=true
+      domainFilters: []
+  externalSecrets:
+    enabled: false
+    name: external-secrets
+    namespace: external-secrets
+    release: external-secrets
+    source:
+      type: helm
+      repositoryType: http
+      url: https://charts.external-secrets.io
+      chart: external-secrets
+      version: 2.15.0
+    values:
+      installCRDs: true
+  flux:
+    enabled: false
+    name: flux
+    namespace: flux-system
+    release: flux
+    source:
+      type: helm
+      repositoryType: http
+      url: https://fluxcd-community.github.io/helm-charts
+      chart: flux2
+      version: 2.20.0
+    values: {}
+  harbor:
+    enabled: false
+    name: harbor
+    namespace: harbor
+    release: harbor
+    source:
+      type: helm
+      repositoryType: http
+      url: https://helm.goharbor.io
+      chart: harbor
+      version: 1.19.4
+    values: {}
+  keda:
+    enabled: false
+    name: keda
+    namespace: keda
+    release: keda
+    source:
+      type: helm
+      repositoryType: http
+      url: https://kedacore.github.io/charts
+      chart: keda
+      version: 2.21.1
+    values: {}
+  kyverno:
+    enabled: false
+    name: kyverno
+    namespace: kyverno
+    release: kyverno
+    source:
+      type: helm
+      repositoryType: http
+      url: https://kyverno.github.io/kyverno/
+      chart: kyverno
+      version: 3.10.0
+    values: {}
+  metricsServer:
+    enabled: false
+    name: metrics-server
+    namespace: kube-system
+    release: metrics-server
+    source:
+      type: helm
+      repositoryType: http
+      url: https://kubernetes-sigs.github.io/metrics-server/
+      chart: metrics-server
+      version: 3.14.0
+    values: {}
+  nats:
+    enabled: false
+    name: nats
+    namespace: nats
+    release: nats
+    source:
+      type: helm
+      repositoryType: http
+      url: https://nats-io.github.io/k8s/helm/charts/
+      chart: nats
+      version: 2.15.2
+    values: {}
+  oauth2Proxy:
+    enabled: false
+    name: oauth2-proxy
+    namespace: access
+    release: oauth2-proxy
+    source:
+      type: helm
+      repositoryType: http
+      url: https://oauth2-proxy.github.io/manifests
+      chart: oauth2-proxy
+      version: 10.7.4
+    values:
+      config:
+        existingSecret: oauth2-proxy-credentials
+      extraArgs: {}
+  openbao:
+    enabled: false
+    name: openbao
+    namespace: openbao
+    release: openbao
+    source:
+      type: helm
+      repositoryType: http
+      url: https://openbao.github.io/openbao-helm
+      chart: openbao
+      version: 0.30.0
+    values:
+      global:
+        tlsDisable: false
+      injector:
+        enabled: false
+      server:
+        dev:
+          enabled: false
+        ha:
+          enabled: true
+          replicas: 3
+          raft:
+            enabled: true
+            setNodeId: true
+            config: "ui = false\nlistener \"tcp\" {\n  address = \"[::]:8200\"\n \
+              \ cluster_address = \"[::]:8201\"\n  tls_cert_file = \"/openbao/tls/tls.crt\"\
+              \n  tls_key_file = \"/openbao/tls/tls.key\"\n}\nstorage \"raft\" {\n\
+              \  path = \"/openbao/data\"\n}\nservice_registration \"kubernetes\"\
+              \ {}\n"
+        dataStorage:
+          enabled: true
+        persistentVolumeClaimRetentionPolicy:
+          whenDeleted: Retain
+          whenScaled: Retain
+        podManagementPolicy: Parallel
+        ingress:
+          enabled: false
+        volumes:
+        - name: openbao-tls
+          secret:
+            secretName: openbao-tls
+        volumeMounts:
+        - name: openbao-tls
+          mountPath: /openbao/tls
+          readOnly: true
+      ui:
+        enabled: false
+  opentelemetryOperator:
+    enabled: false
+    name: opentelemetry-operator
+    namespace: observability
+    release: opentelemetry-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-operator
+      version: 0.129.2
+    values:
+      manager:
+        createRbacPermissions: false
+      admissionWebhooks:
+        certManager:
+          enabled: true
+        autoGenerateCert:
+          enabled: false
+  perconaMongo:
+    enabled: false
+    name: percona-mongo-operator
+    namespace: percona-mongo-operator
+    release: psmdb-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://percona.github.io/percona-helm-charts/
+      chart: psmdb-operator
+      version: 1.23.2
+    values: {}
+  perconaMysql:
+    enabled: false
+    name: percona-mysql-operator
+    namespace: percona-mysql-operator
+    release: pxc-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://percona.github.io/percona-helm-charts/
+      chart: pxc-operator
+      version: 1.20.1
+    values: {}
+  rookCluster:
+    enabled: false
+    name: rook-ceph-cluster
+    namespace: rook-ceph
+    release: rook-ceph-cluster
+    source:
+      type: helm
+      repositoryType: http
+      url: https://charts.rook.io/release
+      chart: rook-ceph-cluster
+      version: 1.21.2
+    values:
+      cephClusterSpec:
+        storage:
+          useAllNodes: false
+          useAllDevices: false
+          nodes: []
+  rookOperator:
+    enabled: false
+    name: rook-ceph-operator
+    namespace: rook-ceph
+    release: rook-ceph
+    source:
+      type: helm
+      repositoryType: http
+      url: https://charts.rook.io/release
+      chart: rook-ceph
+      version: 1.21.2
+    values: {}
+  sealedSecrets:
+    enabled: false
+    name: sealed-secrets
+    namespace: sealed-secrets
+    release: sealed-secrets
+    source:
+      type: helm
+      repositoryType: http
+      url: https://bitnami.github.io/sealed-secrets
+      chart: sealed-secrets
+      version: 2.22.0
+    values:
+      fullnameOverride: sealed-secrets
+      createController: true
+  strimziKafkaOperator:
+    enabled: false
+    name: strimzi-kafka-operator
+    namespace: strimzi
+    release: strimzi-kafka-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://strimzi.io/charts
+      chart: strimzi-kafka-operator
+      version: 1.3.1
+    values:
+      watchAnyNamespace: true
+      createGlobalResources: true
+  tailscaleOperator:
+    enabled: false
+    name: tailscale-operator
+    namespace: tailscale
+    release: tailscale-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://pkgs.tailscale.com/helmcharts
+      chart: tailscale-operator
+      version: 1.104.7
+    values:
+      oauth:
+        clientId: ''
+        clientSecret: ''
+        audience: ''
+      oauthSecretVolume:
+        secret:
+          secretName: operator-oauth
+      operatorConfig:
+        hostname: platform-operator
+        defaultTags:
+        - tag:k8s-operator
+        image:
+          pullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 256Mi
+        podSecurityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      proxyConfig:
+        defaultTags: tag:platform-private
+      apiServerProxyConfig:
+        mode: 'false'
+        allowImpersonation: 'false'
+      ingressClass:
+        enabled: false
+  trivyOperator:
+    enabled: false
+    name: trivy-operator
+    namespace: trivy-system
+    release: trivy-operator
+    source:
+      type: helm
+      repositoryType: http
+      url: https://aquasecurity.github.io/helm-charts/
+      chart: trivy-operator
+      version: 0.32.1
+    values: {}
+  valkey:
+    enabled: false
+    name: valkey
+    namespace: cache
+    release: valkey
+    source:
+      type: helm
+      repositoryType: http
+      url: https://valkey.io/valkey-helm/
+      chart: valkey
+      version: 1.0.0
+    values:
+      auth:
+        enabled: true
+        usersExistingSecret: ''
+        aclUsers:
+          default:
+            permissions: ~* &* +@all
+            passwordKey: default
+      persistence:
+        enabled: true
+        size: 5Gi
+        storageClass: ''
+        accessModes:
+        - ReadWriteOnce
+      replica:
+        enabled: true
+        replicas: 3
+        persistentVolumeClaimRetentionPolicy:
+          whenDeleted: Retain
+          whenScaled: Retain
+      sentinel:
+        enabled: true
+        replicas: 3
+        quorum: 2
+        existingSecret: ''
+        passwordKey: sentinel
+        podDisruptionBudget:
+          enabled: true
+          maxUnavailable: 1
+      podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+      networkPolicy:
+        enabled: true
+        allowExternal: false
+      resources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          memory: 512Mi
+  velero:
+    enabled: false
+    name: velero
+    namespace: velero
+    release: velero
+    source:
+      type: helm
+      repositoryType: http
+      url: https://vmware-tanzu.github.io/helm-charts
+      chart: velero
+      version: 12.2.5
+    values:
+      credentials:
+        existingSecret: velero-credentials
+  vpa:
+    enabled: false
+    name: vpa
+    namespace: vpa
+    release: vpa
+    source:
+      type: helm
+      repositoryType: http
+      url: https://charts.fairwinds.com/stable
+      chart: vpa
+      version: 5.2.0
+    values: {}
 applications: {}
 clusters: []

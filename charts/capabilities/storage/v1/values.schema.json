@@ -791,44 +791,6 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "rookOperator": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "rookCluster": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        }
-      }
-    },
-    "rookOperator": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "rookCluster": {
-      "type": "object",
-      "additionalProperties": true
-    },
     "storageClasses": {
       "type": "object",
       "additionalProperties": {

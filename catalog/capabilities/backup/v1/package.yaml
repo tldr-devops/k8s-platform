@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Package
 metadata:
   name: backup
-  version: 1.0.0
+  version: 1.0.1
 spec:
   chartPath: charts/capabilities/backup/v1
   status: unpublished

@@ -1,17 +1,10 @@
-features:
-  authentik:
-    enabled: true
-authentik:
-  authentik:
-    existingSecret:
-      secretName: authentik-config
-  server:
-    route:
-      main:
-        enabled: true
-        hostnames:
-        - sso.example.invalid
-        parentRefs:
-        - name: public
-          namespace: networking
-          sectionName: https
+# Identity-only access chart values. Upstream Authentik itself is installed
+# separately as the platform-apps catalog.authentik pin (2026.8.5); set its
+# existingSecret secretName, external PostgreSQL env/volumes (see
+# charts/compositions/platform-apps/0/1/presets/minimal-authentik.yaml) and
+# any server.route hostnames there under catalog.authentik.values, never
+# inline secret_key or database passwords.
+identity:
+  enabled: true
+  namespaceOverride: access
+  authentikRelease: authentik

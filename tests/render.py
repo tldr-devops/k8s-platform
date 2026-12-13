@@ -46,6 +46,10 @@ def render_bundle(bundle, minor, label):
         values=copy.deepcopy(values)
         if not values.pop('enabled', True):
             continue
+        if name == 'cloudflared':
+            # The standalone cloudflared chart gates its templates on its own
+            # enabled value, unlike the bundle selector stripped above.
+            values['enabled'] = True
         values=merge_profile({'global':bundle.get('global',{})}, values)
         docs.extend(render(name, values, minor, label+'-'+name))
     return docs
@@ -59,17 +63,67 @@ def main():
         native=render_bundle(fixture,minor,'shared')
         for kind in ['Cluster','Certificate','ExternalSecret','OpenTelemetryCollector','Deployment']:
             assert has(native,kind),f'Native missing {kind}'
+        collectors=has(native,'OpenTelemetryCollector')
+        assert len(collectors)==2,f'Expected standalone node and cluster collectors, got {len(collectors)}'
+        node=next(d for d in collectors if d['metadata']['name']=='shared-telemetry-agent-agent')
+        cluster=next(d for d in collectors if d['metadata']['name']=='shared-telemetry-agent-cluster')
+        assert node['spec']['mode']=='daemonset' and node['spec']['serviceAccount']=='shared-telemetry-agent-agent'
+        assert cluster['spec']['mode']=='deployment' and cluster['spec']['replicas']==1
+        assert cluster['spec']['serviceAccount']=='shared-telemetry-agent-cluster'
+        assert cluster['spec']['deploymentUpdateStrategy']['type']=='Recreate'
+        assert set(cluster['spec']['config']['receivers'])=={'k8s_cluster','k8sobjects'}
+        assert 'filelog' not in node['spec']['config']['receivers']
+        assert 'kubeletstats' not in node['spec']['config']['receivers']
+        assert node['spec']['config']['service']['pipelines']['logs']['receivers']==['otlp']
+        assert node['spec']['config']['service']['pipelines']['metrics']['receivers']==['otlp']
+        assert node['spec']['config']['service']['pipelines']['traces']['receivers']==['otlp']
+        expected_agent_rules=[
+            {'apiGroups':[''], 'resources':['pods','namespaces','nodes'], 'verbs':['get','list','watch']},
+            {'apiGroups':['apps'], 'resources':['replicasets','deployments','daemonsets','statefulsets'], 'verbs':['get','list','watch']},
+            {'apiGroups':['batch'], 'resources':['jobs','cronjobs'], 'verbs':['get','list','watch']},
+            {'apiGroups':[''], 'resources':['nodes/stats','nodes/metrics'], 'verbs':['get']},
+        ]
+        expected_cluster_rules=expected_agent_rules[:3]+[
+            {'apiGroups':[''], 'resources':['events','namespaces/status','nodes/spec','pods/status','replicationcontrollers','replicationcontrollers/status','resourcequotas','services','persistentvolumes','persistentvolumeclaims'], 'verbs':['get','list','watch']},
+            {'apiGroups':['events.k8s.io'], 'resources':['events'], 'verbs':['get','list','watch']},
+            {'apiGroups':['autoscaling'], 'resources':['horizontalpodautoscalers'], 'verbs':['get','list','watch']},
+        ]
+        roles={d['metadata']['name']:d for d in has(native,'ClusterRole')}
+        agent_role=roles['catalog-test-shared-telemetry-agent-agent']
+        cluster_role=roles['catalog-test-shared-telemetry-agent-cluster']
+        assert agent_role['rules']==expected_agent_rules
+        assert cluster_role['rules']==expected_cluster_rules
+        bindings={d['metadata']['name']:d for d in has(native,'ClusterRoleBinding')}
+        for role in ('agent','cluster'):
+            name='catalog-test-shared-telemetry-agent-'+role
+            binding=bindings[name]
+            assert binding['roleRef']['name']==name
+            assert binding['subjects']==[{'kind':'ServiceAccount','name':'shared-telemetry-agent-'+role,'namespace':'catalog-test'}]
         assert has(native,'Cluster')[0]['spec']['storage']['storageClass']=='standard'
         assert next(d for d in has(native,'Certificate') if d['metadata']['name']=='example')['spec']['issuerRef']['name']=='example-issuer'
         assert has(native,'ExternalSecret')[0]['spec']['secretStoreRef']['name']=='example-store'
         # Empty catalog must not create workloads. Library is linted, not rendered.
         for chart in ['postgresql','kafka','rabbitmq','telemetry-agent']:
             assert render(chart,{},minor,'empty-'+chart)==[],f'{chart} creates default resources'
-        # Verify new provider flags, strict ciphertext shape, and release-stage ordering.
-        security_fixture={'secrets':{'enabled':True,'features':{'sealedSecrets':{'enabled':True},'openbao':{'enabled':True}},'sealedSecretResources':{'fixture-authentik':{'namespace':'access','encryptedData':{'AUTHENTIK_SECRET_KEY':'QUJDREVGR0hJSktMTU5PUA=='}}}},'access':{'enabled':True,'features':{'authentik':{'enabled':True}},'authentik':{'authentik':{'existingSecret':{'secretName':'fixture-authentik'}}}},'cache':{'enabled':True,'features':{'valkey':{'enabled':True}},'valkey':{'auth':{'usersExistingSecret':'fixture-valkey-users'},'sentinel':{'existingSecret':'fixture-valkey-sentinel'}}}}
-        sealed=render('secrets',{'sealedSecretResources':security_fixture['secrets']['sealedSecretResources']},minor,'strict-sealed-secret')
+        try:
+            render('observability',{'features':{'clickstack':{'enabled':True}}},minor,'clickstack-missing-secrets')
+        except RuntimeError as error:
+            assert 'ClickStack requires HYPERDX_API_KEY' in str(error),str(error)
+        else:
+            raise AssertionError('ClickStack must reject enabled rendering without private secret values')
+        # Verify strict ciphertext shape and the retained provider-resource templates.
+        sealed=render('secrets',{'sealedSecretResources':{'fixture-authentik':{'namespace':'access','encryptedData':{'AUTHENTIK_SECRET_KEY':'QUJDREVGR0hJSktMTU5PUA=='}}}},minor,'strict-sealed-secret')
         assert len(sealed)==1 and sealed[0]['kind']=='SealedSecret' and sealed[0]['metadata']['namespace']=='access'
         assert 'annotations' not in sealed[0]['metadata'] and 'data' not in sealed[0]['spec']['template']
+        secret_resources=render('secrets',{
+            'secretStores': {'fixture-store': {'namespace': 'access', 'spec': {'provider': {'vault': {'server': 'https://vault.example.invalid'}}}}},
+            'clusterSecretStores': {'fixture-cluster-store': {'spec': {'provider': {'vault': {'server': 'https://vault.example.invalid'}}}}},
+            'externalSecretResources': {'fixture-external-secret': {'namespace': 'access', 'spec': {
+                'secretStoreRef': {'name': 'fixture-store', 'kind': 'SecretStore'},
+                'target': {'name': 'fixture-secret'},
+            }}},
+        },minor,'secret-provider-resources')
+        assert {d['kind'] for d in secret_resources}=={'SecretStore','ClusterSecretStore','ExternalSecret'}
         if a.quick:continue
         for cat, root in CHART_PATHS.items():
             for child in read(root/'Chart.yaml').get('dependencies',[]):
@@ -79,14 +133,22 @@ def main():
                 set_path(v,child['condition'],True)
                 docs=render(cat,v,minor,'enabled-'+cat+'-'+alias.lower(),crds=True)
                 assert docs,f'{cat}/{alias} enabled but rendered nothing'
-                if cat=='secrets' and alias=='openbao':
-                    servers=[d for d in has(docs,'StatefulSet') if d['spec'].get('replicas')==3]
-                    assert servers, 'OpenBao HA StatefulSet with 3 replicas missing'
-                    assert any(vol.get('secret',{}).get('secretName')=='openbao-tls' for d in servers for vol in d['spec']['template']['spec'].get('volumes',[])), 'OpenBao TLS Secret mount missing'
         for chart in ['postgresql','kafka','rabbitmq','telemetry-agent']:
             path=R/'tests/fixtures'/f'{chart}.yaml'
             if chart=='telemetry-agent':path=R/'examples/telemetry-agent.yaml'
             if path.exists():assert render(chart,read(path),minor,'instance-'+chart)
+        database_docs=render('databases',read(R/'tests/fixtures/databases.yaml'),minor,'database-cr-resources')
+        expected_database_kinds={
+            'PerconaXtraDBCluster','PerconaXtraDBClusterBackup','PerconaXtraDBClusterRestore',
+            'ClickHouseInstallation','ClickHouseKeeperInstallation',
+            'PerconaServerMongoDB','PerconaServerMongoDBBackup','PerconaServerMongoDBRestore',
+        }
+        assert {d['kind'] for d in database_docs}==expected_database_kinds
+        for doc in database_docs:
+            assert doc['apiVersion'] and doc['metadata']['namespace']=='demo'
+            annotations=doc['metadata']['annotations']
+            assert annotations['helm.sh/resource-policy']=='keep'
+            assert annotations['argocd.argoproj.io/sync-options']=='Prune=confirm,Delete=confirm'
         for profile in sorted((R/'profiles').glob('*.yaml')):
             render_bundle(read(profile),minor,'profile-'+profile.stem)
         minimal_dir=R/'profiles/minimal'
@@ -98,10 +160,10 @@ def main():
                 if profile.stem == 'cert-manager':
                     set_path(values,'global.platform.tls.issuerRef.name','test-issuer')
                 if profile.stem == 'public-cloudflare':
-                    set_path(values,'connectivity.cloudflared.tunnel.id','11111111-2222-4333-8444-555555555555')
-                    set_path(values,'connectivity.cloudflared.tunnel.existingSecret','tunnel-credentials')
-                    set_path(values,'connectivity.cloudflared.origin.serverName','edge.example.invalid')
-                    set_path(values,'connectivity.cloudflared.hostnames',['app.example.invalid'])
+                    set_path(values,'cloudflared.tunnel.id','11111111-2222-4333-8444-555555555555')
+                    set_path(values,'cloudflared.tunnel.existingSecret','tunnel-credentials')
+                    set_path(values,'cloudflared.origin.serverName','edge.example.invalid')
+                    set_path(values,'cloudflared.hostnames',['app.example.invalid'])
                 render_bundle(values,minor,'profile-minimal-'+profile.stem)
     print('Offline renders passed')
 

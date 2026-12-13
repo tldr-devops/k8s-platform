@@ -2,14 +2,8 @@ dependencies:
 - name: helpers
   repository: file://../../../libraries/helpers/v0
   version: 0.1.0
-- name: cilium
-  repository: https://helm.cilium.io
-  version: 1.20.5
 - name: gateway-helm
   repository: oci://docker.io/envoyproxy
   version: 1.10.0
-- name: external-dns
-  repository: https://kubernetes-sigs.github.io/external-dns/
-  version: 1.23.0
-digest: sha256:8bf7d89f895484a036d0509f32c754c096a917106e29b3e3486b7c346b080526
-generated: "2026-12-10T20:10:39.556310363Z"
+digest: sha256:cef8d34ff95a8f97a1f03687f558d3f95a0e50bebdcacd9770a9b684e0ff42da
+generated: "2026-12-13T01:56:58.067466875Z"

@@ -933,10 +933,6 @@
     },
     "enabled": {
       "type": "boolean"
-    },
-    "helpers": {
-      "type": "object",
-      "additionalProperties": true
     }
   }
 }

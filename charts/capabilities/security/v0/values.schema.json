@@ -806,38 +806,10 @@
           "required": [
             "enabled"
           ]
-        },
-        "kyverno": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "trivyOperator": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabled"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          }
         }
       }
     },
     "certManager": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "kyverno": {
       "type": "object",
       "additionalProperties": true
     },
@@ -903,10 +875,6 @@
         "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
         "maxLength": 63
       }
-    },
-    "trivyOperator": {
-      "type": "object",
-      "additionalProperties": true
     },
     "tenantPolicies": {
       "type": "object",

@@ -126,18 +126,11 @@ jobs:
       matrix:
         include:
           - service: rabbitmq
-            operator: rabbitmqOperator.enabled=true
-            crd: rabbitmqclusters.rabbitmq.com
-            operator_source: messaging
-          - service: kafka
-            operator: features.strimzi-kafka-operator.enabled=true
-            crd: kafkas.kafka.strimzi.io
-            operator_source: messaging
-          # Direct local rabbitmq-operator chart (no messaging wrapper);
-          # shares the rabbitmq fixture and persistence check below.
-          - service: rabbitmq
             crd: rabbitmqclusters.rabbitmq.com
             operator_source: rabbitmq-operator
+          - service: kafka
+            crd: kafkas.kafka.strimzi.io
+            operator_source: strimzi-kafka-operator
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,23 +145,71 @@ jobs:
         run: |
           image=$(python -c 'import json; print(json.load(open("ci/matrix.json"))["include"][1]["image"])')
           kind create cluster --name platform-ci --image "$image" --config ci/kind.yaml --wait 120s
+      # SHA-256 from the official Strimzi Helm index, verified against the 1.3.1 release archive.
       - name: Install controllers before CRs
         env:
-          OPERATOR: ${{ matrix.operator }}
           OPERATOR_SOURCE: ${{ matrix.operator_source }}
           CRD: ${{ matrix.crd }}
+          STRIMZI_ARCHIVE_SHA256: a244949a63447acc2630f00b89d3854f013cf84601654ae27b1c687cf1d70dfe
         run: |
           security_chart=$(python3 scripts/chart_paths.py security)
-          messaging_chart=$(python3 scripts/chart_paths.py messaging)
           helm upgrade --install cert-manager "$security_chart" -n cert-manager --create-namespace --set features.certManager.enabled=true --wait --timeout 8m
           if [ "$OPERATOR_SOURCE" = "rabbitmq-operator" ]; then
             rabbitmq_operator_chart=$(python3 scripts/chart_paths.py rabbitmq-operator)
             helm upgrade --install rabbitmq-operator "$rabbitmq_operator_chart" -n rabbitmq-system --create-namespace --wait --timeout 8m
             kubectl wait --for=condition=Established "crd/$CRD" --timeout=180s
             kubectl -n rabbitmq-system rollout status deployment/rabbitmq-cluster-operator --timeout=180s
-          else
-            helm upgrade --install messaging "$messaging_chart" -n platform-ci-data --create-namespace --set "$OPERATOR" --wait --timeout 8m
+          elif [ "$OPERATOR_SOURCE" = "strimzi-kafka-operator" ]; then
+            # Resolve the existing disabled catalog recipe and require its exact
+            # approved source/version. The checksum pins the upstream package
+            # bytes; Chart.lock only records dependency resolution metadata.
+            strimzi_pin=$(python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          import yaml
+
+          root = Path(".")
+          values = yaml.safe_load((root / "charts/compositions/platform-apps/0/1/values.yaml").read_text())
+          recipe = values["catalog"]["strimziKafkaOperator"]
+          source = recipe["source"]
+          approved = {
+              (item["repository"].rstrip("/"), item["name"])
+              for item in json.loads((root / "ci/approved-chart-sources.json").read_text())
+          }
+          url = source.get("url", "")
+          chart = source.get("chart", "")
+          version = source.get("version", "")
+          if (
+              recipe.get("enabled") is not False
+              or source.get("type") != "helm"
+              or source.get("repositoryType") != "http"
+              or not url.startswith("https://")
+              or chart != "strimzi-kafka-operator"
+              or (url.rstrip("/"), chart) not in approved
+              or not re.fullmatch(r"\d+\.\d+\.\d+", version)
+              or version != "1.3.1"
+          ):
+              raise SystemExit("Strimzi CI source must match the approved platform-apps pin")
+          print(f"{url}\t{chart}\t{version}")
+          PY
+            )
+            IFS=$'\t' read -r STRIMZI_REPOSITORY STRIMZI_CHART STRIMZI_VERSION <<< "$strimzi_pin"
+            strimzi_dir=$(mktemp -d "$RUNNER_TEMP/strimzi.XXXXXX")
+            helm pull --repo "$STRIMZI_REPOSITORY" "$STRIMZI_CHART" --version "$STRIMZI_VERSION" --destination "$strimzi_dir"
+            shopt -s nullglob
+            strimzi_packages=("$strimzi_dir"/*.tgz)
+            if [ "${#strimzi_packages[@]}" -ne 1 ]; then
+              echo "Expected one directly pulled Strimzi chart package; found ${#strimzi_packages[@]}" >&2
+              exit 1
+            fi
+            strimzi_package="${strimzi_packages[0]}"
+            printf '%s  %s\n' "$STRIMZI_ARCHIVE_SHA256" "$strimzi_package" | sha256sum --check
+            helm upgrade --install strimzi-kafka-operator "$strimzi_package" -n platform-ci-data --create-namespace --set watchAnyNamespace=true --set createGlobalResources=true --wait --timeout 8m
             kubectl wait --for=condition=Established "crd/$CRD" --timeout=180s
+          else
+            echo "Unsupported broker operator source: $OPERATOR_SOURCE" >&2
+            exit 1
           fi
       - name: Install service and verify persisted data after restart
         env:

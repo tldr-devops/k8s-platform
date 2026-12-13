@@ -1,20 +1,20 @@
-{{- if .Values.features.argoCd.enabled -}}
+{{- if .Values.identity.enabled -}}
 {{- $identity := .Values.global.platform.identity -}}
 {{- $oidc := $identity.argocd -}}
-{{- $namespace := default .Release.Namespace .Values.argoCd.namespaceOverride -}}
+{{- $namespace := default .Release.Namespace .Values.identity.namespaceOverride -}}
 {{- if and .Values.sso.manageConfigMaps (or .Values.argoCd.configs.cm.create .Values.argoCd.configs.rbac.create) }}{{ fail "sso.manageConfigMaps owns argocd-cm and argocd-rbac-cm; disable argoCd.configs.cm.create and configs.rbac.create" }}{{ end -}}
 {{- if and (not .Values.sso.manageConfigMaps) $identity.enabled }}{{ fail "Managed shared SSO requires sso.manageConfigMaps=true" }}{{ end -}}
-{{- if and (not .Values.sso.manageConfigMaps) (or (not .Values.argoCd.configs.cm.create) (not .Values.argoCd.configs.rbac.create)) }}{{ fail "When sso.manageConfigMaps=false enable upstream argoCd.configs.cm.create and configs.rbac.create" }}{{ end -}}
+{{- if and (not .Values.sso.manageConfigMaps) (or (not .Values.argoCd.configs.cm.create) (not .Values.argoCd.configs.rbac.create)) }}{{ fail "When sso.manageConfigMaps=false, set both ConfigMap create switches on the separate platform-apps Argo CD recipe" }}{{ end -}}
+{{- $cm := omit (deepCopy .Values.argoCd.configs.cm) "create" "annotations" -}}
+{{- $rbac := omit (deepCopy .Values.argoCd.configs.rbac) "create" "annotations" -}}
 {{- if .Values.sso.manageConfigMaps -}}
-{{- $cm := include "argo-cd.config.cm" .Subcharts.argoCd | fromYaml -}}
-{{- $rbac := omit .Values.argoCd.configs.rbac "create" "annotations" -}}
 {{- if $identity.enabled -}}
-{{- if .Values.argoCd.dex.enabled }}{{ fail "Native OIDC requires argoCd.dex.enabled=false" }}{{ end -}}
+{{- if .Values.identity.dexEnabled }}{{ fail "Native OIDC requires the separate Argo CD recipe to keep Dex disabled" }}{{ end -}}
 {{- if or (not (hasPrefix "https://" $identity.baseURL)) (not (hasPrefix "https://" $oidc.url)) }}{{ fail "Argo SSO requires HTTPS identity.baseURL and identity.argocd.url" }}{{ end -}}
 {{- range $url := list $identity.baseURL $oidc.url -}}
 {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$" $url) }}{{ fail "Managed SSO URLs must be HTTPS origins with no path prefix, query or fragment" }}{{ end -}}
 {{- end -}}
-{{- if ne $namespace $oidc.namespace }}{{ fail "argoCd.namespaceOverride must match global.platform.identity.argocd.namespace" }}{{ end -}}
+{{- if ne $namespace $oidc.namespace }}{{ fail "identity.namespaceOverride must match global.platform.identity.argocd.namespace" }}{{ end -}}
 {{- if eq $oidc.adminsGroup $oidc.viewersGroup }}{{ fail "Argo administrator and viewer groups must differ" }}{{ end -}}
 {{- $issuer := default (printf "%s/application/o/%s/" (trimSuffix "/" $identity.baseURL) $oidc.applicationSlug) $identity.issuerURL -}}
 {{- if not (hasPrefix "https://" $issuer) }}{{ fail "OIDC issuer must use HTTPS" }}{{ end -}}

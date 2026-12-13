@@ -1,15 +1,14 @@
-{{- if and .Values.features.argoCd.enabled .Values.global.platform.identity.enabled .Values.networkPolicy.enabled -}}
+{{- if and .Values.identity.enabled .Values.global.platform.identity.enabled .Values.networkPolicy.enabled -}}
 {{- $np := .Values.networkPolicy -}}
 {{- if ne .Values.global.platform.network.gateways.private.driver "cilium" }}{{ fail "Argo foundation network profile requires Cilium Gateway; supply controller-specific policies for other gateways" }}{{ end -}}
-{{- $argo := .Subcharts.argoCd.Values -}}
-{{- if or (index $argo "redis-ha").enabled (not $argo.redis.enabled) $argo.commitServer.enabled }}{{ fail "Argo foundation network profile requires bundled Redis and disabled commitServer; supply reviewed policies for alternative topologies" }}{{ end -}}
-{{- $ns := default .Release.Namespace .Values.argoCd.namespaceOverride -}}
-{{- $all := dict "k8s:io.kubernetes.pod.namespace" $ns "k8s:app.kubernetes.io/part-of" "argocd" "k8s:app.kubernetes.io/instance" .Release.Name -}}
+{{- $ns := default .Release.Namespace .Values.identity.namespaceOverride -}}
+{{- /* Selectors match the existing platform-apps Argo CD recipe's default release/components; custom topologies need reviewed replacement policies. */ -}}
+{{- $all := dict "k8s:io.kubernetes.pod.namespace" $ns "k8s:app.kubernetes.io/part-of" "argocd" "k8s:app.kubernetes.io/instance" .Values.identity.argocdRelease -}}
 {{- $dns := dict "k8s:io.kubernetes.pod.namespace" $np.dnsNamespace -}}
 {{- range $k, $v := $np.dnsPodSelector }}{{- $_ := set $dns (printf "k8s:%s" $k) $v -}}{{- end -}}
-{{- $repo := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" $argo.repoServer.name) -}}
-{{- $redis := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" $argo.redis.name) -}}
-{{- $server := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" $argo.server.name) -}}
+{{- $repo := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" "repo-server") -}}
+{{- $redis := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" "redis") -}}
+{{- $server := mergeOverwrite (deepCopy $all) (dict "k8s:app.kubernetes.io/component" "server") -}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -50,7 +49,7 @@ specs:
       matchExpressions:
         - key: k8s:app.kubernetes.io/component
           operator: In
-          values: {{ toJson (list $argo.server.name $argo.controller.name $argo.applicationSet.name $argo.notifications.name $argo.redisSecretInit.name) }}
+          values: {{ toJson (list "server" "application-controller" "applicationset-controller" "notifications-controller" "redis-secret-init") }}
     egress:
       - toEntities: [kube-apiserver]
         toPorts:
@@ -60,7 +59,7 @@ specs:
       matchExpressions:
         - key: k8s:app.kubernetes.io/component
           operator: In
-          values: {{ toJson (list $argo.server.name $argo.controller.name $argo.applicationSet.name $argo.notifications.name) }}
+          values: {{ toJson (list "server" "application-controller" "applicationset-controller" "notifications-controller") }}
     egress:
       - toEndpoints:
           - matchLabels: {{ toJson $repo }}
@@ -74,7 +73,7 @@ specs:
             matchExpressions:
               - key: k8s:app.kubernetes.io/component
                 operator: In
-                values: {{ toJson (list $argo.server.name $argo.controller.name $argo.applicationSet.name $argo.notifications.name) }}
+                values: {{ toJson (list "server" "application-controller" "applicationset-controller" "notifications-controller") }}
         toPorts:
           - ports: [{port: '8081', protocol: TCP}]
     {{- if or $np.gitHosts $np.gitSSHHosts }}
@@ -101,7 +100,7 @@ specs:
       matchExpressions:
         - key: k8s:app.kubernetes.io/component
           operator: In
-          values: {{ toJson (list $argo.server.name $argo.controller.name $argo.repoServer.name $argo.applicationSet.name $argo.notifications.name) }}
+          values: {{ toJson (list "server" "application-controller" "repo-server" "applicationset-controller" "notifications-controller") }}
     egress:
       - toEndpoints:
           - matchLabels: {{ toJson $redis }}
@@ -115,7 +114,7 @@ specs:
             matchExpressions:
               - key: k8s:app.kubernetes.io/component
                 operator: In
-                values: {{ toJson (list $argo.server.name $argo.controller.name $argo.repoServer.name $argo.applicationSet.name $argo.notifications.name) }}
+                values: {{ toJson (list "server" "application-controller" "repo-server" "applicationset-controller" "notifications-controller") }}
         toPorts:
           - ports: [{port: '6379', protocol: TCP}]
   {{- if $np.httpsHosts }}
@@ -124,7 +123,7 @@ specs:
       matchExpressions:
         - key: k8s:app.kubernetes.io/component
           operator: In
-          values: {{ toJson (list $argo.server.name $argo.applicationSet.name $argo.notifications.name) }}
+          values: {{ toJson (list "server" "applicationset-controller" "notifications-controller") }}
     egress:
       - toFQDNs:
           {{- range $np.httpsHosts }}

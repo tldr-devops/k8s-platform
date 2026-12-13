@@ -1,0 +1,18 @@
+# Optional platform-apps overlay: restore the former minimal single-node
+# Authentik topology (HEAD profiles/minimal/single-node.yaml access block)
+# through the named catalog.authentik recipe: one server and one worker
+# replica, PDBs disabled. Apply after presets/minimal-authentik.yaml when a
+# single-node topology is selected; chart defaults stay passive.
+enabled: true
+catalog:
+  authentik:
+    enabled: true
+    values:
+      server:
+        replicas: 1
+        pdb:
+          enabled: false
+      worker:
+        replicas: 1
+        pdb:
+          enabled: false

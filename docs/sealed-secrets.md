@@ -1,6 +1,6 @@
 # Sealed Secrets
 
-Install the official controller as its own release (category `secrets`, feature `sealedSecrets`), wait for `sealedsecrets.bitnami.com` CRD and controller readiness. The default controller service name is `sealed-secrets`; use the actual installed namespace with kubeseal. Generate ciphertext outside this repository, using the target cluster certificate fetched over an authenticated Kubernetes connection. Strict scope binds ciphertext to both Secret name and namespace. Never copy another cluster's ciphertext without its matching key.
+Install the official controller as its own release from the existing disabled-by-default `platform-apps.catalog.sealedSecrets` recipe (chart `sealed-secrets` 2.22.0); for the minimal profile, use [`profiles/minimal/platform-apps/sealed-secrets.yaml`](../profiles/minimal/platform-apps/sealed-secrets.yaml). Wait for the `sealedsecrets.bitnami.com` CRD and controller readiness before applying encrypted resources through the `secrets` capability chart. The default controller service name is `sealed-secrets`; use the actual installed namespace with kubeseal. Generate ciphertext outside this repository, using the target cluster certificate fetched over an authenticated Kubernetes connection. Strict scope binds ciphertext to both Secret name and namespace. Never copy another cluster's ciphertext without its matching key.
 
 ```sh
 # Example for the target controller namespace; adjust locally.
@@ -14,9 +14,6 @@ Either commit the resulting SealedSecret manifest to the consumer GitOps reposit
 ```yaml
 secrets:
   enabled: true
-  features:
-    sealedSecrets:
-      enabled: true
   sealedSecretResources: {} # map: name -> {namespace, encryptedData, type}; populate with genuine ciphertext
 ```
 

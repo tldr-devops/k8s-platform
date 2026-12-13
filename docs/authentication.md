@@ -4,7 +4,8 @@
 
 ## What is configured automatically
 
-With `identity.enabled: true` and the corresponding Helm dependencies enabled:
+With `identity.enabled: true` and the corresponding application, controller
+and database sources staged as separate releases:
 
 1. `access` mounts into the Authentik Blueprint: a confidential OAuth2/OIDC provider, the Argo CD application, two empty groups, scope `groups`, and group bindings that are allowed.
 2. For the application, MFA is required: TOTP or WebAuthn with user verification. A user without a registered factor is refused. The standard Authentik authentication flow requires MFA registration at the first regular login; the Blueprint changes `default-authentication-mfa-validation` from skip to configure and adds TOTP/WebAuthn enrollment stages. This also protects login to the Authentik admin UI. Consumer-specific flows are verified separately by the consumer.
@@ -55,9 +56,9 @@ The consumer creates these through ESO / Sealed Secrets / its own secret backend
 | `access/authentik-db-app` | `password` | Password of the separate `authentik` user; may be created by CNPG |
 | `access/authentik-db-ca` | only `ca.crt` | Created by CNPG; public CA for verifying the PostgreSQL server |
 
-`access.authentik.authentik.existingSecret.secretName: authentik-config`. The OIDC secret is not generated at Helm render, does not land in a ConfigMap, and is not read through `lookup`. The Blueprint receives it via `!Env`, Argo via `$argocd-oidc:clientSecret`. Each Secret has one owner.
+`catalog.authentik.values.authentik.existingSecret.secretName: authentik-config` (platform-apps recipe; the minimal preset sets this). The OIDC secret is not generated at Helm render, does not land in a ConfigMap, and is not read through `lookup`. The Blueprint receives it via `!Env`, Argo via `$argocd-oidc:clientSecret`. Each Secret has one owner.
 
-In the official Authentik chart, `existingSecret` **completely** replaces the generated configuration. Settings `authentik.authentik.postgresql.*` do not create the needed environment variables in this case. For CNPG, the profile sets the same block for `access.authentik.server.env` and `access.authentik.worker.env`:
+In the official Authentik chart, `existingSecret` **completely** replaces the generated configuration. Settings `authentik.authentik.postgresql.*` do not create the needed environment variables in this case. For CNPG, the `minimal-authentik` platform-apps preset sets the same block for `catalog.authentik.values.server.env` and `catalog.authentik.values.worker.env`; the separate `minimal-authentik-database-controllers` overlay enables the pinned controller sources:
 
 ```yaml
 env:
@@ -78,10 +79,15 @@ OIDC rotation: update both Secrets from one source, restart the Authentik worker
 
 ## Bootstrap without depending on a working SSO
 
-1. Prepare namespaces, DNS, trusted TLS, PostgreSQL, and Secret references.
+1. Prepare namespaces, DNS, trusted TLS, and Secret references. Apply the
+   `minimal-authentik-database-controllers` platform-apps overlay for
+   CloudNativePG 0.29.2 and Barman Cloud 0.9.0, then wait for their CRDs and
+   deployments. Install the separate `postgresql` chart 18.0.0 instance using
+   `profiles/minimal/values.yaml`; verify the `authentik-db` Cluster, the
+   existing `authentik-backups` ObjectStore and `authentik-db-app` / CA Secrets.
 2. Install Authentik and wait for a healthy Blueprint. Initial Authentik setup is performed over the private URL via the official initial setup flow. No bootstrap password or token is created in the repository.
 3. Create a personal administrator, register MFA, and add them to `platform-admins`. Verify access from another browser/session.
-4. Install Argo CD via Helm; the first login is SSO. For bootstrap Applications, a separate, short-lived Kubernetes kubeconfig is used.
+4. Bootstrap Argo CD with the existing catalog recipe through an already available owner (for example Flux or a reviewed native Helm install); an Argo-delivery `Application` itself requires an existing Argo CD controller. The first login is SSO. For bootstrap Applications, use a separate, short-lived Kubernetes kubeconfig.
 5. Verify refusal for a user without a group, viewer without sync, and the MFA challenge.
 
 When the IdP is unavailable, emergency access is a separate protected kubeconfig and `argocd --core`, per Kubernetes RBAC. It does not depend on Authentik. A permanent shared `admin` password is not needed. Restoring Authentik first restores its DB and the previous `AUTHENTIK_SECRET_KEY`. Verify this scenario separately from HA.
@@ -90,17 +96,17 @@ Disabling `identity.enabled` does not enable `admin` automatically. Without SSO,
 
 ## Resource ownership and network
 
-- Component installation is managed by one tool: native Helm **or** Argo CD **or** Flux. This repository has no Crossplane composition. An existing release is not automatically transferred to another owner.
-- With `sso.manageConfigMaps: true`, upstream `argoCd.configs.cm.create` and `argoCd.configs.rbac.create` must be `false`; these are already the defaults. Otherwise render fails with an error. For manual upstream config, disable shared SSO and `sso.manageConfigMaps`, then enable both upstream create flags.
+- The `delivery` chart owns `argocd-cm` and `argocd-rbac-cm` when `sso.manageConfigMaps: true`; leave `platform-apps.catalog.argoCd.values.configs.cm.create` and `.rbac.create` false to avoid a second owner. These are already false in the existing recipe. For a separate chart owner, disable shared identity and set `sso.manageConfigMaps: false` on `delivery`, then set both create flags on the platform-apps Argo CD recipe.
+- Argo CD, Rollouts, Workflows and Flux controllers are installed through the existing opt-in `platform-apps` catalog recipes, not bundled by `delivery`. Install each controller through one selected owner (native Helm, Argo CD or Flux); an existing release is not automatically transferred to another owner.
 - The Authentik runtime ServiceAccount receives no RBAC or API token. Managed Kubernetes outposts require a separate explicitly allowed SA; for native OIDC they are not needed.
 - Authentik runs with a read-only root filesystem and limited `emptyDir` for `/tmp` (256 MiB) and `/media` (128 MiB). This is a profile without persistent local media: uploaded logos/files disappear when the Pod is recreated and are not shared between replicas. If using these features, the consumer configures persistent compatible storage. The DB, OIDC providers, and the Authentik key do not depend on these `emptyDir`. This minimal profile does not provide uploading arbitrary blueprints/Git assets to a writable root filesystem.
 - Do not open Pod/Service directly, bypassing the gateway. NetworkPolicy/Cilium policy separately allow gateway→UI, Argo→OIDC, Authentik→its PostgreSQL, DNS, Git/OCI, and the Kubernetes API for the required controllers.
-- An HTTPRoute to `argocd-server:80` requires `argoCd.configs.params.server.insecure: true` with TLS termination at the gateway, or a correct BackendTLSPolicy for TLS to the backend. `server.insecure` does not disable TLS issuer verification.
+- An HTTPRoute to `argocd-server:80` requires `catalog.argoCd.values.configs.params.server.insecure: true` in the opt-in platform-apps overlay with TLS termination at the gateway, or a correct BackendTLSPolicy for TLS to the backend. `server.insecure` does not disable TLS issuer verification.
 - PDB and two replicas do not provide fault tolerance on a single physical node.
 
 ### Network profile of the minimal base
 
-`access.networkPolicy.enabled` and `delivery.networkPolicy.enabled` are enabled by the minimal profile. These are **CiliumNetworkPolicy for Cilium Gateway**. They work together with the shared workload baseline and select Pods of a specific Helm release; regular tenant namespaces and other infrastructure controllers are not covered by them. Defaults in standalone category charts are `false`, so installing a category into an existing cluster does not change the network unexpectedly. Shared identity and the corresponding dependency must be enabled.
+`access.networkPolicy.enabled` and `delivery.networkPolicy.enabled` are enabled by the minimal profile. These are **CiliumNetworkPolicy for Cilium Gateway**. They work together with the shared workload baseline and select the explicitly named `platform-apps` Argo CD release (`identity.argocdRelease`, default `argocd`); regular tenant namespaces and other infrastructure controllers are not covered by them. Defaults in standalone category charts are `false`, so installing a category into an existing cluster does not change the network unexpectedly. Shared identity and the controller recipe must be enabled.
 
 | Flow | Permission |
 |---|---|
@@ -121,15 +127,15 @@ Empty external host lists **forbid** these outbound connections. The consumer mu
 
 `httpsHosts` allows additional HTTPS calls: Authentik → external IdP/SSO, or Argo server/ApplicationSet/notifications → required APIs. SSO with local Authentik users does not require an external IdP. Metrics, SMTP, webhooks, SSH on a non-standard port, in-cluster object storage, and remote Kubernetes API clusters require separate address rules via `extraIngress`/`extraEgress` or a separate verified CNP. For the DB, `networkPolicy.database.extra*` is used so application permissions do not expand DB access.
 
-`dnsNamespace: kube-system` / `dnsPodSelector: {k8s-app: kube-dns}` and the CNPG operator selector are checked against the real installation. With NodeLocal DNS, a different API port, renamed components/ports, or a different Redis topology, the rules are adapted separately. For `redis-ha`, external Redis, and commit-server, the built-in Argo profile fails instead of promising unsupported isolation.
+`dnsNamespace: kube-system` / `dnsPodSelector: {k8s-app: kube-dns}` and the CNPG operator selector must match the installation. Argo selectors assume the existing pinned catalog recipe's default component labels, bundled Redis and disabled `commitServer`; because the controller and identity chart are separate releases, the identity chart cannot validate controller values. With NodeLocal DNS, a different API port, renamed components/ports, `redis-ha`, external Redis, or `commitServer`, apply separately reviewed policies before enabling the delivery network profile.
 
 DNS-based Cilium policy allows DNS-resolved IPs at the given port; it does not verify Git URLs, repository ownership, or the HTTPS host at a shared CDN. This is complemented by TLS, SSH host key verification, Argo AppProject sourceRepos, and credentials. The policy also does not replace the Cilium host firewall, RBAC, or transport encryption.
 
-Renders were checked against Cilium 1.20.5 CRD and via server-side dry-run of the Kubernetes API. The test checks connection pairs and selectors of actually rendered Argo Pods. The Cilium dataplane, bootstrap timing, DNS proxy, and PostgreSQL recovery under these rules must be verified on a test cluster before enabling in production.
+Offline Helm rendering and YAML tests check the identity ConfigMaps and the Cilium selector/reachability contract against the existing catalog release and its default component labels. They do not render upstream controller Pods or server-side validate against a Cilium CRD. The Cilium dataplane, bootstrap timing, DNS proxy, and PostgreSQL recovery under these rules must be verified on a disposable test cluster before enabling in production.
 
 ## Verification
 
-`tests/test_auth_render.py` checks real chart renders, absence of double CM ownership, HTTP rejection, namespace mismatch, least-privilege viewer, and Blueprint MFA/redirect/secret references. The schema of the models used from Authentik 2026.8.5 is preserved in `tests/fixtures/authentik-blueprint.schema.json`; when updating the Authentik version, verify and update it from the version tag, keeping source/hash. Symbolic `!Find` / `!KeyOf` in the schema test are replaced by typed IDs; the presence of real objects is not checked by this test. This is not a login test against a live cluster: OIDC login/logout, issuer CA, enrollment/recovery, Secret rotation, and restore are needed separately.
+`tests/test_auth_render.py` checks offline Helm renders, absence of double CM ownership, HTTP rejection, namespace mismatch, identity selector compatibility, least-privilege viewer, and Blueprint MFA/redirect/secret references. The schema of the models used from Authentik 2026.8.5 is preserved in `tests/fixtures/authentik-blueprint.schema.json`; when updating the Authentik version, verify and update it from the version tag, keeping source/hash. Symbolic `!Find` / `!KeyOf` in the schema test are replaced by typed IDs; the presence of real objects is not checked by this test. This is not a login test against a live cluster: OIDC login/logout, issuer CA, enrollment/recovery, Secret rotation, and restore are needed separately.
 
 Sources:
 

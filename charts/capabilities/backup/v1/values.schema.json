@@ -791,28 +791,6 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "velero": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        }
-      }
-    },
-    "velero": {
-      "type": "object",
-      "additionalProperties": true
-    },
     "schedules": {
       "type": "object",
       "additionalProperties": {

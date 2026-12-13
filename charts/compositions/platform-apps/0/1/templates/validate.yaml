@@ -1,29 +1,151 @@
-{{- /* Enforce immutable source pins before emitting controller resources. */ -}}
+{{- /* Enforce exact source pins and credential-free repositories before emit. */ -}}
+{{- define "platformApps.valkey" -}}
+{{- $label := .label -}}
+{{- $values := .values -}}
+{{- $auth := dict -}}
+{{- $sentinel := dict -}}
+{{- $replica := dict -}}
+{{- if kindIs "map" $values -}}
+  {{- if kindIs "map" (index $values "auth") }}{{ $auth = index $values "auth" }}{{ end -}}
+  {{- if kindIs "map" (index $values "sentinel") }}{{ $sentinel = index $values "sentinel" }}{{ end -}}
+  {{- if kindIs "map" (index $values "replica") }}{{ $replica = index $values "replica" }}{{ end -}}
+{{- end -}}
+{{- if not (dig "enabled" false $auth) }}{{ fail (printf "%s: Valkey authentication is required" $label) }}{{ end -}}
+{{- $_ := required (printf "%s: valkey.auth.usersExistingSecret is required" $label) (dig "usersExistingSecret" "" $auth) -}}
+{{- $aclUsers := dig "aclUsers" dict $auth -}}
+{{- if kindIs "map" $aclUsers -}}
+  {{- range $name, $user := $aclUsers -}}
+    {{- $password := "" -}}
+    {{- if kindIs "map" $user }}{{ $password = dig "password" "" $user }}{{ end -}}
+    {{- if $password }}{{ fail (printf "%s: Do not set inline Valkey passwords" $label) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- if dig "aclConfig" "" $auth }}{{ fail (printf "%s: Inline Valkey ACL config is not accepted; use existing Secrets" $label) }}{{ end -}}
+{{- if dig "enabled" false $sentinel -}}
+  {{- if dig "password" "" $sentinel }}{{ fail (printf "%s: Use a separate Sentinel password Secret" $label) }}{{ end -}}
+  {{- $_ := required (printf "%s: valkey.sentinel.existingSecret is required" $label) (dig "existingSecret" "" $sentinel) -}}
+  {{- if eq (dig "usersExistingSecret" "" $auth) (dig "existingSecret" "" $sentinel) }}{{ fail (printf "%s: Use distinct Valkey and Sentinel Secrets" $label) }}{{ end -}}
+{{- end -}}
+{{- $global := .global -}}
+{{- $environment := "" -}}
+{{- if kindIs "map" $global }}{{ $environment = dig "environment" "" $global }}{{ end -}}
+{{- if eq $environment "production" -}}
+  {{- if or (not (dig "enabled" false $replica)) (lt (int (dig "replicas" 0 $replica)) 3) (not (dig "enabled" false $sentinel)) (lt (int (dig "replicas" 0 $sentinel)) 3) -}}
+    {{- fail (printf "%s: Production cache requires at least three Valkey nodes and three Sentinels" $label) -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "platformApps.authentik" -}}
+{{- $label := .label -}}
+{{- $values := .values -}}
+{{- $config := dict -}}
+{{- $existingSecret := dict -}}
+{{- $pgValues := dict -}}
+{{- $blueprints := dict -}}
+{{- $serviceAccount := dict -}}
+{{- if kindIs "map" $values -}}
+  {{- if kindIs "map" (index $values "authentik") }}{{ $config = index $values "authentik" }}{{ end -}}
+  {{- if kindIs "map" (dig "existingSecret" dict $config) }}{{ $existingSecret = dig "existingSecret" dict $config }}{{ end -}}
+  {{- if kindIs "map" (index $values "postgresql") }}{{ $pgValues = index $values "postgresql" }}{{ end -}}
+  {{- if kindIs "map" (index $values "blueprints") }}{{ $blueprints = index $values "blueprints" }}{{ end -}}
+  {{- if kindIs "map" (index $values "serviceAccount") }}{{ $serviceAccount = index $values "serviceAccount" }}{{ end -}}
+{{- end -}}
+{{- if dig "enabled" false $pgValues }}{{ fail (printf "%s: Authentik must use external PostgreSQL; bundled database disabled" $label) }}{{ end -}}
+{{- $pgConfig := dig "postgresql" dict $config -}}
+{{- if or (dig "secret_key" "" $config) (and (kindIs "map" $pgConfig) (dig "password" "" $pgConfig)) }}{{ fail (printf "%s: Use authentik.existingSecret.secretName; do not pass passwords through Helm values" $label) }}{{ end -}}
+{{- $_ := required (printf "%s: authentik.existingSecret.secretName is required" $label) (dig "secretName" "" $existingSecret) -}}
+{{- if dig "create" false $serviceAccount }}{{ fail (printf "%s: Authentik serviceAccount.create must remain false; the access chart owns authentik-runtime" $label) }}{{ end -}}
+{{- if not (has "platform-authentik-applications" (dig "configMaps" (list) $blueprints)) }}{{ fail (printf "%s: Authentik blueprints.configMaps must contain platform-authentik-applications" $label) }}{{ end -}}
+{{- end -}}
+{{- define "platformApps.externalDns" -}}
+{{- $label := .label -}}
+{{- $values := dict -}}
+{{- if kindIs "map" .values }}{{ $values = .values }}{{ end -}}
+{{- $prefix := "platform.example.org" -}}
+{{- $global := .global -}}
+{{- if kindIs "map" $global -}}
+  {{- $platform := dig "platform" dict $global -}}
+  {{- if kindIs "map" $platform -}}
+    {{- $labels := dig "labels" dict $platform -}}
+    {{- if kindIs "map" $labels }}{{ $prefix = default $prefix (dig "prefix" "" $labels) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- if empty (dig "domainFilters" (list) $values) }}{{ fail (printf "%s: Set explicit domainFilters before enabling public DNS" $label) }}{{ end -}}
+{{- $filter := printf "%s/dns-public=true" $prefix -}}
+{{- if ne (dig "labelFilter" "" $values) $filter }}{{ fail (printf "%s: externalDns.labelFilter must equal %s to publish only approved public routes" $label $filter) }}{{ end -}}
+{{- if not (has "gateway-httproute" (dig "sources" (list) $values)) }}{{ fail (printf "%s: externalDns.sources must include gateway-httproute" $label) }}{{ end -}}
+{{- end -}}
+{{- define "platformApps.tailscale" -}}
+{{- $label := .label -}}
+{{- $values := dict -}}
+{{- if kindIs "map" .values }}{{ $values = .values }}{{ end -}}
+{{- $oauth := dict -}}
+{{- if kindIs "map" (dig "oauth" dict $values) }}{{ $oauth = dig "oauth" dict $values }}{{ end -}}
+{{- if or (dig "clientId" "" $oauth) (dig "clientSecret" "" $oauth) (dig "audience" "" $oauth) }}{{ fail (printf "%s: use pre-created operator-oauth or oauthSecretVolume; no OAuth credentials in Helm values" $label) }}{{ end -}}
+{{- $apiServerProxyConfig := dict -}}
+{{- if kindIs "map" (dig "apiServerProxyConfig" dict $values) }}{{ $apiServerProxyConfig = dig "apiServerProxyConfig" dict $values }}{{ end -}}
+{{- if or (ne (dig "mode" "" $apiServerProxyConfig) "false") (ne (dig "allowImpersonation" "" $apiServerProxyConfig) "false") }}{{ fail (printf "%s: API server proxy/impersonation are outside the minimum private-Gateway integration" $label) }}{{ end -}}
+{{- end -}}
 {{- if .Values.enabled -}}
 {{- if empty .Values.clusters -}}
   {{- fail "enabled platform-apps chart requires at least one cluster" -}}
 {{- end -}}
-{{- $gateway := .Values.catalog.gatewayCrdsGit -}}
-{{- $otel := .Values.catalog.otelCollectorHelmDaemonSet -}}
-{{- $gatewayEnabled := or $gateway.enabled (eq .Values.preset "minimal") -}}
-{{- $otelEnabled := or $otel.enabled (eq .Values.preset "minimal") -}}
-{{- if $gatewayEnabled -}}
-  {{- if or (not $gateway.source.url) (not $gateway.source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $gateway.source.revision)) -}}
-    {{- fail "catalog.gatewayCrdsGit requires source.url, source.path, and a 40- or 64-character lowercase source.revision commit SHA" -}}
-  {{- end -}}
-  {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $gateway.source.url -}}
-    {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
-  {{- end -}}
-{{- end -}}
-{{- if $otelEnabled -}}
-  {{- if or (not $otel.source.url) (not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $otel.source.version)) -}}
-    {{- fail "catalog.otelCollectorHelmDaemonSet requires source.url and an exact source.version" -}}
-  {{- end -}}
-  {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $otel.source.url -}}
-    {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
-  {{- end -}}
-  {{- if ne $otel.values.mode "daemonset" -}}
-    {{- fail "catalog.otelCollectorHelmDaemonSet.values.mode must remain daemonset" -}}
+{{- range $recipeName, $recipe := .Values.catalog -}}
+  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
+  {{- if $recipeEnabled -}}
+    {{- $source := $recipe.source -}}
+    {{- $valkeyCheck := false -}}
+    {{- $authentikCheck := false -}}
+    {{- $externalDnsCheck := false -}}
+    {{- $tailscaleCheck := false -}}
+    {{- if eq $source.type "git-helm" -}}
+      {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
+        {{- fail (printf "catalog.%s requires source.url, source.path, and a 40- or 64-character lowercase source.revision commit SHA" $recipeName) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+    {{- else if eq $source.type "helm" -}}
+      {{- if or (ne $source.repositoryType "http") (not $source.url) (not $source.chart) -}}
+        {{- fail (printf "catalog.%s HTTP Helm source requires repositoryType http, url, and chart" $recipeName) -}}
+      {{- end -}}
+      {{- if not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $source.version) -}}
+        {{- fail (printf "catalog.%s HTTP Helm source requires an exact semantic version" $recipeName) -}}
+      {{- end -}}
+      {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $source.url -}}
+        {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
+      {{- /* Recognize the named HTTP chart identity regardless of repository URL; other chart identities are not recognized. */ -}}
+      {{- if eq $source.chart "valkey" -}}
+        {{- $valkeyCheck = true -}}
+      {{- end -}}
+      {{- if eq $source.chart "authentik" -}}
+        {{- $authentikCheck = true -}}
+      {{- end -}}
+      {{- if eq $source.chart "external-dns" -}}
+        {{- $externalDnsCheck = true -}}
+      {{- end -}}
+      {{- if eq $source.chart "tailscale-operator" -}}
+        {{- $tailscaleCheck = true -}}
+      {{- end -}}
+    {{- else -}}
+      {{- fail (printf "catalog.%s source.type must be git-helm or helm" $recipeName) -}}
+    {{- end -}}
+    {{- if and (eq $recipeName "otelCollectorHelmDaemonSet") (ne $recipe.values.mode "daemonset") -}}
+      {{- fail "catalog.otelCollectorHelmDaemonSet.values.mode must remain daemonset" -}}
+    {{- end -}}
+    {{- if $valkeyCheck -}}
+      {{- include "platformApps.valkey" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName) "global" $.Values.global) -}}
+    {{- end -}}
+    {{- if $authentikCheck -}}
+      {{- include "platformApps.authentik" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName)) -}}
+    {{- end -}}
+    {{- if $externalDnsCheck -}}
+      {{- include "platformApps.externalDns" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName) "global" $.Values.global) -}}
+    {{- end -}}
+    {{- if $tailscaleCheck -}}
+      {{- include "platformApps.tailscale" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName)) -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- $clusterNames := dict -}}
@@ -49,13 +171,11 @@
   {{- end -}}
   {{- $apps := default (list) (index $.Values.applications $cluster.name) -}}
   {{- $resourceNames := dict -}}
-  {{- if $gatewayEnabled -}}
-    {{- $source := dict "type" "git-helm" "url" $gateway.source.url "revision" $gateway.source.revision "path" $gateway.source.path -}}
-    {{- $apps = append $apps (dict "name" $gateway.name "namespace" $gateway.namespace "release" $gateway.release "source" $source "values" $gateway.values) -}}
-  {{- end -}}
-  {{- if $otelEnabled -}}
-    {{- $source := dict "type" "helm" "repositoryType" "http" "url" $otel.source.url "chart" $otel.source.chart "version" $otel.source.version -}}
-    {{- $apps = append $apps (dict "name" $otel.name "namespace" $otel.namespace "release" $otel.release "source" $source "values" $otel.values) -}}
+  {{- range $recipeName, $recipe := $.Values.catalog -}}
+    {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
+    {{- if $recipeEnabled -}}
+      {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values) -}}
+    {{- end -}}
   {{- end -}}
   {{- $appNames := dict -}}
   {{- range $appIndex, $app := $apps -}}
@@ -96,6 +216,19 @@
         {{- end -}}
         {{- if not (regexMatch "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$" $source.version) -}}
           {{- fail (printf "clusters[%d].applications[%d] HTTP Helm source requires an exact semantic version" $clusterIndex $appIndex) -}}
+        {{- end -}}
+        {{- /* Recognize the named HTTP chart identity regardless of repository URL; other chart identities are not recognized. */ -}}
+        {{- if eq $source.chart "valkey" -}}
+          {{- include "platformApps.valkey" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex) "global" $.Values.global) -}}
+        {{- end -}}
+        {{- if eq $source.chart "authentik" -}}
+          {{- include "platformApps.authentik" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex)) -}}
+        {{- end -}}
+        {{- if eq $source.chart "external-dns" -}}
+          {{- include "platformApps.externalDns" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex) "global" $.Values.global) -}}
+        {{- end -}}
+        {{- if eq $source.chart "tailscale-operator" -}}
+          {{- include "platformApps.tailscale" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex)) -}}
         {{- end -}}
       {{- else if eq $source.repositoryType "oci" -}}
         {{- if or (not $source.url) (not (regexMatch "^sha256:[0-9a-f]{64}$" $source.digest)) -}}

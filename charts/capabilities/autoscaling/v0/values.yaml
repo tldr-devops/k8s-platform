@@ -148,15 +148,5 @@ global:
     cloud:
       provider: generic
       region: ''
-features:
-  metricsServer:
-    enabled: false
-  vpa:
-    enabled: false
-  keda:
-    enabled: false
-metricsServer: {}
-vpa: {}
-keda: {}
 verticalPodAutoscalers: {}
 scaledObjects: {}

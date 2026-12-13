@@ -20,7 +20,7 @@ CHART_PATHS = build_index(CHARTS)
 class Catalog(unittest.TestCase):
     def test_chart_metadata_and_schema(self):
         self.assertEqual(set(CHART_PATHS),EXPECTED_NAMES)
-        self.assertEqual(len(CHART_PATHS),26)
+        self.assertEqual(len(CHART_PATHS),23)
         for name,d in sorted(CHART_PATHS.items()):
             with self.subTest(chart=name):
                 chart=read(d/"Chart.yaml")
@@ -36,6 +36,10 @@ class Catalog(unittest.TestCase):
                 s=json.loads((d/"values.schema.json").read_text())
                 Draft7Validator.check_schema(s)
                 Draft7Validator(s).validate(read(d/"values.yaml"))
+    def test_messaging_source_package_is_retired(self):
+        self.assertNotIn("messaging", CHART_PATHS)
+        self.assertFalse((CHARTS / "capabilities" / "messaging").exists())
+        self.assertFalse((ROOT / "catalog" / "capabilities" / "messaging").exists())
     def test_dependencies(self):
         graph={name:[] for name in CHART_PATHS}
         local_edges=0
@@ -59,15 +63,207 @@ class Catalog(unittest.TestCase):
                         p=vals
                         for key in dep["condition"].split("."): p=p[key]
                         self.assertIs(p,False)
-        self.assertEqual(local_edges,13)
+        self.assertEqual(local_edges,6)
         self.assertEqual(helpers_consumers,{
             "cloudflared","kafka","postgresql","rabbitmq",
-            "telemetry-agent","networking","tenants",
+            "networking","tenants",
         })
         def visit(n,stack):
             self.assertNotIn(n,stack,"dependency cycle")
             for child in graph[n]: visit(child,stack+[n])
         for n in graph: visit(n,[])
+    def test_telemetry_agent_has_no_helpers_dependency(self):
+        root = resolve_chart("telemetry-agent", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "0.1.1")
+        self.assertNotIn("dependencies", chart)
+        self.assertFalse((root / "Chart.lock").exists())
+        self.assertNotIn("helpers", schema["properties"])
+        self.assertNotIn("helpers", read(root / "values.yaml"))
+    def test_databases_retains_cr_templates_without_controller_or_instance_dependencies(self):
+        root = resolve_chart("databases", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        values = read(root / "values.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "0.1.1")
+        self.assertNotIn("dependencies", chart)
+        self.assertFalse((root / "Chart.lock").exists())
+        retained = {
+            "mysqlInstances", "mysqlBackups", "mysqlRestores",
+            "clickhouseInstances", "keeperInstances", "mongoInstances",
+            "mongoBackups", "mongoRestores",
+        }
+        self.assertEqual(set(values) - {"enabled", "global"}, retained)
+        self.assertEqual(set(schema["properties"]) - {"enabled", "global"}, retained)
+    def test_delivery_retains_identity_without_upstream_controller_dependencies(self):
+        root = resolve_chart("delivery", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        values = read(root / "values.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "3.0.1")
+        self.assertNotIn("appVersion", chart)
+        self.assertNotIn("dependencies", chart)
+        self.assertFalse((root / "Chart.lock").exists())
+        self.assertEqual(
+            set(schema["properties"]) - {"enabled", "global"},
+            {"identity", "workflowTemplates", "cronWorkflows", "argoCd", "sso", "networkPolicy"},
+        )
+        self.assertEqual(
+            set(values) - {"enabled", "global"},
+            {"identity", "workflowTemplates", "cronWorkflows", "argoCd", "sso", "networkPolicy"},
+        )
+        self.assertFalse(values["identity"]["enabled"])
+        self.assertEqual(
+            set(values["argoCd"]["configs"]),
+            {"cm", "rbac"},
+            "delivery values only carry ConfigMap data owned by this identity chart",
+        )
+    def test_networking_retains_gateway_templates_and_envoy_without_http_upstream_dependencies(self):
+        root = resolve_chart("networking", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        values = read(root / "values.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "0.1.1")
+        dependencies = chart.get("dependencies", [])
+        self.assertEqual([dep["name"] for dep in dependencies], ["helpers", "gateway-helm"])
+        envoy = dependencies[1]
+        self.assertEqual(envoy["repository"], "oci://docker.io/envoyproxy")
+        self.assertEqual(envoy["version"], "1.10.0")
+        self.assertEqual(envoy["alias"], "envoyGateway")
+        self.assertEqual(envoy["condition"], "features.envoyGateway.enabled")
+        lock = read(root / "Chart.lock")
+        self.assertEqual(
+            [{key: dep[key] for key in ("name", "repository", "version")} for dep in lock["dependencies"]],
+            [{key: dep[key] for key in ("name", "repository", "version")} for dep in dependencies],
+        )
+        self.assertEqual(values["features"], {"envoyGateway": {"enabled": False}})
+        self.assertNotIn("cilium", values)
+        self.assertNotIn("externalDns", values)
+        self.assertEqual(set(schema["properties"]["features"]["properties"]), {"envoyGateway"})
+        self.assertNotIn("cilium", schema["properties"])
+        self.assertNotIn("externalDns", schema["properties"])
+        for template in ("foundation-gateways.yaml", "foundation-routes.yaml",
+                         "gateways.yaml", "httpRoutes.yaml", "internal-dns.yaml"):
+            self.assertTrue((root / "templates" / template).exists(), template)
+        self.assertFalse((root / "templates" / "validate-dns.yaml").exists())
+        # Exact former subchart values now live only in the disabled
+        # platform-apps catalog pins; the OCI Envoy Gateway stays here.
+        catalog = read(CHART_PATHS["platform-apps"] / "values.yaml")["catalog"]
+        self.assertFalse(catalog["cilium"]["enabled"])
+        self.assertEqual(catalog["cilium"]["source"], {
+            "type": "helm", "repositoryType": "http",
+            "url": "https://helm.cilium.io", "chart": "cilium", "version": "1.20.5",
+        })
+        self.assertEqual(catalog["cilium"]["values"], {})
+        self.assertFalse(catalog["externalDns"]["enabled"])
+        self.assertEqual(catalog["externalDns"]["source"], {
+            "type": "helm", "repositoryType": "http",
+            "url": "https://kubernetes-sigs.github.io/external-dns/",
+            "chart": "external-dns", "version": "1.23.0",
+        })
+        self.assertEqual(catalog["externalDns"]["values"], {
+            "policy": "upsert-only",
+            "sources": ["gateway-httproute"],
+            "labelFilter": "platform.example.org/dns-public=true",
+            "domainFilters": [],
+        })
+    def test_observability_retains_only_clickstack_backend_with_catalogued_operators(self):
+        root = resolve_chart("observability", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        values = read(root / "values.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "0.1.1")
+        dependencies = chart["dependencies"]
+        self.assertEqual([dep["name"] for dep in dependencies], ["clickstack"])
+        self.assertEqual(dependencies[0], {
+            "name": "clickstack",
+            "version": "3.8.0",
+            "repository": "https://clickhouse.github.io/ClickStack-helm-charts",
+            "condition": "features.clickstack.enabled",
+        })
+        lock = read(root / "Chart.lock")
+        self.assertEqual(
+            [{key: dep[key] for key in ("name", "repository", "version")} for dep in lock["dependencies"]],
+            [{key: dep[key] for key in ("name", "repository", "version")} for dep in dependencies],
+        )
+        self.assertEqual(values["features"], {"clickstack": {"enabled": False}})
+        self.assertNotIn("telemetryAgent", values)
+        self.assertNotIn("telemetryAgent", schema["properties"])
+        self.assertEqual(
+            values["clickstack"]["clickstack"]["secrets"],
+            {
+                "HYPERDX_API_KEY": None,
+                "CLICKHOUSE_PASSWORD": None,
+                "CLICKHOUSE_APP_PASSWORD": None,
+                "MONGODB_PASSWORD": None,
+            },
+        )
+        self.assertNotIn("clickstackOperators", values)
+        self.assertNotIn("opentelemetryOperator", values)
+        self.assertNotIn("clickstackOperators", schema["properties"])
+        self.assertNotIn("opentelemetryOperator", schema["properties"])
+        self.assertNotIn("clickstackOperators", schema["properties"]["features"]["properties"])
+        self.assertNotIn("opentelemetryOperator", schema["properties"]["features"]["properties"])
+        guard = (root / "templates" / "validate.yaml").read_text()
+        self.assertEqual(
+            re.findall(r'"([A-Z_]+)"', guard),
+            ["HYPERDX_API_KEY", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_APP_PASSWORD", "MONGODB_PASSWORD"],
+        )
+
+        recipes = read(CHART_PATHS["platform-apps"] / "values.yaml")["catalog"]
+        self.assertFalse(recipes["clickstackOperators"]["enabled"])
+        self.assertEqual(recipes["clickstackOperators"]["source"], {
+            "type": "helm", "repositoryType": "http",
+            "url": "https://clickhouse.github.io/ClickStack-helm-charts",
+            "chart": "clickstack-operators", "version": "1.1.1",
+        })
+        self.assertEqual(recipes["clickstackOperators"]["values"], {})
+        self.assertFalse(recipes["opentelemetryOperator"]["enabled"])
+        self.assertEqual(recipes["opentelemetryOperator"]["source"], {
+            "type": "helm", "repositoryType": "http",
+            "url": "https://open-telemetry.github.io/opentelemetry-helm-charts",
+            "chart": "opentelemetry-operator", "version": "0.129.2",
+        })
+        self.assertEqual(recipes["opentelemetryOperator"]["values"], {
+            "manager": {"createRbacPermissions": False},
+            "admissionWebhooks": {
+                "certManager": {"enabled": True},
+                "autoGenerateCert": {"enabled": False},
+            },
+        })
+
+        ci = (ROOT / "tests/ci-observability.py").read_text()
+        steps = [
+            "install_catalog_chart('clickstackOperators'",
+            "clickhouseclusters.clickhouse.com",
+            "install_catalog_chart('opentelemetryOperator'",
+            "opentelemetrycollectors.opentelemetry.io",
+            "helm('clickstack'",
+            "helm('platform-telemetry'",
+        ]
+        positions = [ci.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions), "CI must wait for operators before backend and agent releases")
+        self.assertIn("helm('platform-telemetry', 'telemetry-agent'", ci)
+
+    def test_reference_profiles_select_opentelemetry_operator_from_platform_apps(self):
+        for name in ("management", "workload", "standalone"):
+            profile = read(ROOT / "profiles" / f"{name}.yaml")
+            self.assertNotIn("opentelemetryOperator", profile["observability"].get("features", {}))
+            self.assertNotIn("telemetryAgent", profile["observability"])
+            self.assertTrue(profile["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
+        integration = read(ROOT / "integrations" / "values.example.yaml")
+        self.assertNotIn("observability", integration)
+        self.assertTrue(integration["platform-apps"]["catalog"]["opentelemetryOperator"]["enabled"])
+        agent = integration["telemetry-agent"]
+        self.assertTrue(agent["enabled"])
+        self.assertEqual(agent["agent"], {
+            "enabled": True,
+            "logs": False,
+            "nodeMetrics": False,
+            "checkpoint": {"enabled": False},
+        })
+        self.assertEqual(agent["cluster"], {"enabled": True})
     def test_subchart_schema_properties_match_direct_helpers_dependencies(self):
         helper_dependents=set()
         schema_helpers=set()
@@ -83,22 +279,26 @@ class Catalog(unittest.TestCase):
         self.assertEqual(schema_helpers,helper_dependents)
         self.assertNotIn("platform",helper_dependents)
         self.assertNotIn("platform",schema_helpers)
-    def test_connectivity_schema_allows_cloudflared_helpers_only(self):
-        path=resolve_chart("connectivity",CHART_PATHS)
+    def test_cloudflared_schema_allows_helpers_only(self):
+        path=resolve_chart("cloudflared",CHART_PATHS)
         schema=json.loads((path/"values.schema.json").read_text())
         validator=Draft7Validator(schema)
         values=read(path/"values.yaml")
-        values["cloudflared"]["helpers"]={}
+        values["helpers"]={}
         self.assertTrue(
             validator.is_valid(values),
-            "connectivity schema should allow cloudflared.helpers for its helpers dependency",
+            "cloudflared schema should allow helpers for its helpers dependency",
         )
 
-        values["cloudflared"]["unrelatedUnknownProperty"]={}
+        values["unrelatedUnknownProperty"]={}
         self.assertFalse(
             validator.is_valid(values),
-            "connectivity schema should reject unrelated cloudflared properties",
+            "cloudflared schema should reject unrelated properties",
         )
+    def test_connectivity_wrapper_is_retired(self):
+        self.assertNotIn("connectivity",CHART_PATHS)
+        self.assertFalse((ROOT/"charts/capabilities/connectivity").exists())
+        self.assertFalse((ROOT/"catalog/capabilities/connectivity").exists())
     def test_no_runtime(self):
         self.assertFalse((ROOT/"scripts/platformctl.py").exists())
         self.assertNotIn("platform", CHART_PATHS)
@@ -125,6 +325,29 @@ class Catalog(unittest.TestCase):
             lambda path: {"name": "access", "version": "0.1.0"},
         )
         self.assertEqual(index, {"access": root})
+    def test_baseline_omits_only_explicitly_retired_roots(self):
+        access = "charts/capabilities/access/v0"
+        index = baseline_chart_index(
+            [
+                ("100644", access + "/Chart.yaml"),
+                ("100644", "charts/capabilities/cache/v9/Chart.yaml"),
+                ("100644", "charts/capabilities/messaging/v0/Chart.yaml"),
+                ("100644", "charts/capabilities/connectivity/v0/Chart.yaml"),
+                ("100644", "charts/capabilities/connectivity/v0/charts/tailscale-operator-1.104.7.tgz/Chart.yaml"),
+            ],
+            lambda path: {"name": "access", "version": "0.1.0"},
+        )
+        self.assertEqual(index, {"access": access})
+        with self.assertRaisesRegex(ValueError, "Unrecognized baseline chart root"):
+            baseline_chart_index(
+                [("100644", "charts/capabilities/messaging/v1/Chart.yaml")],
+                lambda _: {"name": "messaging", "version": "1.0.0"},
+            )
+        with self.assertRaisesRegex(ValueError, "Unrecognized baseline chart root"):
+            baseline_chart_index(
+                [("100644", "charts/capabilities/connectivity/v1/Chart.yaml")],
+                lambda _: {"name": "connectivity", "version": "1.0.0"},
+            )
     def test_baseline_rejects_legacy_flat_roots(self):
         with self.assertRaisesRegex(ValueError,"Unrecognized baseline chart root"):
             baseline_chart_index(
@@ -167,7 +390,7 @@ class Catalog(unittest.TestCase):
                 build_index(copy)
     def test_dependency_path_cannot_escape_charts_root(self):
         with self.assertRaisesRegex(ValueError,"escapes charts/"):
-            resolve_dependency("messaging","file://../../../../instances/kafka/v4","kafka",CHART_PATHS,CHARTS)
+            resolve_dependency("kafka","file://../../../../instances/kafka/v4","helpers",CHART_PATHS,CHARTS)
     def test_local_dependency_through_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             copy=pathlib.Path(temporary)/"charts"
@@ -178,10 +401,19 @@ class Catalog(unittest.TestCase):
             target.rename(real_target)
             target.symlink_to(real_target,target_is_directory=True)
             with self.assertRaisesRegex(ValueError,"Symlink"):
-                resolve_dependency("messaging","file://../../../instances/kafka/v4","kafka",paths,copy)
+                resolve_dependency("kafka","file://../../../libraries/helpers/v0","helpers",paths,copy)
     def test_applications_has_no_subchart_dependency(self):
         self.assertEqual(read(CHART_PATHS["applications"]/"Chart.yaml").get("dependencies",[]),[])
         self.assertFalse((CHART_PATHS["applications"]/"Chart.lock").exists())
+    def test_autoscaling_has_no_subchart_dependency(self):
+        self.assertEqual(read(CHART_PATHS["autoscaling"]/"Chart.yaml").get("dependencies",[]),[])
+        self.assertFalse((CHART_PATHS["autoscaling"]/"Chart.lock").exists())
+    def test_storage_has_no_subchart_dependency(self):
+        self.assertEqual(read(CHART_PATHS["storage"]/"Chart.yaml").get("dependencies",[]),[])
+        self.assertFalse((CHART_PATHS["storage"]/"Chart.lock").exists())
+    def test_backup_has_no_subchart_dependency(self):
+        self.assertEqual(read(CHART_PATHS["backup"]/"Chart.yaml").get("dependencies",[]),[])
+        self.assertFalse((CHART_PATHS["backup"]/"Chart.lock").exists())
     def test_chart_roots_reject_symlinks(self):
         with tempfile.TemporaryDirectory() as temporary:
             copy=pathlib.Path(temporary)/"charts"

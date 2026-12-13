@@ -4,26 +4,23 @@ security:
   features:
     certManager:
       enabled: true
-    kyverno:
-      enabled: true
   tenantPolicies:
     enabled: true
     action: Audit
 secrets:
   enabled: true
-  features:
-    externalSecrets:
-      enabled: true
 observability:
   enabled: true
-  features:
+platform-apps:
+  catalog:
+    externalSecrets:
+      enabled: true
     opentelemetryOperator:
+      enabled: true
+    kyverno:
       enabled: true
 autoscaling:
   enabled: true
-  features:
-    metricsServer:
-      enabled: true
 tenants:
   enabled: true
 applications:

@@ -1,18 +1,12 @@
 {{- if .Values.enabled -}}
-{{- $gateway := .Values.catalog.gatewayCrdsGit -}}
-{{- $otel := .Values.catalog.otelCollectorHelmDaemonSet -}}
-{{- $gatewayEnabled := or $gateway.enabled (eq .Values.preset "minimal") -}}
-{{- $otelEnabled := or $otel.enabled (eq .Values.preset "minimal") -}}
 {{- range $cluster := .Values.clusters -}}
 {{- if eq $cluster.delivery.controller "argo" -}}
 {{- $apps := default (list) (index $.Values.applications $cluster.name) -}}
-{{- if $gatewayEnabled -}}
-  {{- $source := dict "type" "git-helm" "url" $gateway.source.url "revision" $gateway.source.revision "path" $gateway.source.path -}}
-  {{- $apps = append $apps (dict "name" $gateway.name "namespace" $gateway.namespace "release" $gateway.release "source" $source "values" $gateway.values) -}}
-{{- end -}}
-{{- if $otelEnabled -}}
-  {{- $source := dict "type" "helm" "repositoryType" "http" "url" $otel.source.url "chart" $otel.source.chart "version" $otel.source.version -}}
-  {{- $apps = append $apps (dict "name" $otel.name "namespace" $otel.namespace "release" $otel.release "source" $source "values" $otel.values) -}}
+{{- range $recipeName, $recipe := $.Values.catalog -}}
+  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
+  {{- if $recipeEnabled -}}
+    {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values) -}}
+  {{- end -}}
 {{- end -}}
 {{- range $app := $apps -}}
 {{- $resourceName := printf "%s-%s" $cluster.name $app.release -}}

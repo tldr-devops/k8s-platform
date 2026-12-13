@@ -1,10 +1,10 @@
-{{- if and .Values.features.authentik.enabled .Values.global.platform.identity.enabled .Values.networkPolicy.enabled -}}
+{{- if and .Values.identity.enabled .Values.global.platform.identity.enabled .Values.networkPolicy.enabled -}}
 {{- $np := .Values.networkPolicy -}}
 {{- if ne .Values.global.platform.network.gateways.private.driver "cilium" }}{{ fail "Auth foundation network profile requires Cilium Gateway; supply controller-specific policies for other gateways" }}{{ end -}}
-{{- $ns := default .Release.Namespace .Values.authentik.namespaceOverride -}}
+{{- $ns := default .Release.Namespace .Values.identity.namespaceOverride -}}
 {{- $dns := dict "k8s:io.kubernetes.pod.namespace" $np.dnsNamespace -}}
 {{- range $k, $v := $np.dnsPodSelector }}{{- $_ := set $dns (printf "k8s:%s" $k) $v -}}{{- end -}}
-{{- $auth := dict "k8s:io.kubernetes.pod.namespace" $ns "k8s:app.kubernetes.io/name" "authentik" "k8s:app.kubernetes.io/instance" .Release.Name -}}
+{{- $auth := dict "k8s:io.kubernetes.pod.namespace" $ns "k8s:app.kubernetes.io/name" "authentik" "k8s:app.kubernetes.io/instance" .Values.identity.authentikRelease -}}
 {{- $db := dict "k8s:io.kubernetes.pod.namespace" $np.database.namespace "k8s:cnpg.io/cluster" $np.database.clusterName -}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -50,7 +50,7 @@ spec:
   endpointSelector:
     matchLabels:
       {{- toYaml $auth | nindent 6 }}
-      k8s:app.kubernetes.io/component: {{ .Subcharts.authentik.Values.server.name | quote }}
+      k8s:app.kubernetes.io/component: {{ "server" | quote }}
   ingress:
     - fromEntities: [ingress]
       toPorts:

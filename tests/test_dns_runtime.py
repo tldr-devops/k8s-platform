@@ -72,7 +72,7 @@ class DNSRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(prefix="platform-dns-test-")
         directory = Path(cls.temp.name)
         values = {
-            "routing": {"enabled": True},
+            "routing": {"enabled": True, "publicEnabled": True},
             "global": {"platform": {
                 "dns": {"internal": {"enabled": True, "zone": "platform.test", "ttl": 30}},
                 "network": {"routes": {

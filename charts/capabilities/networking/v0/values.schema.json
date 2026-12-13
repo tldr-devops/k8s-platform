@@ -795,31 +795,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cilium": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
         "envoyGateway": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "externalDns": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -833,15 +809,7 @@
         }
       }
     },
-    "cilium": {
-      "type": "object",
-      "additionalProperties": true
-    },
     "envoyGateway": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "externalDns": {
       "type": "object",
       "additionalProperties": true
     },
@@ -896,6 +864,9 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
+          "type": "boolean"
+        },
+        "publicEnabled": {
           "type": "boolean"
         },
         "externalAuthEnabled": {

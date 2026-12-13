@@ -15,8 +15,8 @@ CHARTS_ROOT = ROOT / "charts"
 # Adding a package requires an explicit role-map entry and matching tests.
 ROLE_GROUPS = {
     ("capabilities",): (
-        "access", "applications", "autoscaling", "backup", "cache",
-        "connectivity", "databases", "delivery", "messaging", "networking",
+        "access", "applications", "autoscaling", "backup",
+        "databases", "delivery", "networking",
         "object-storage", "observability", "secrets", "security", "storage",
         "tenants",
     ),
@@ -37,6 +37,15 @@ EXPECTED_NAMES = {
     for directory_name in directory_names
 }
 EXPECTED_TOP_LEVEL = {group[0] for group in ROLE_GROUPS}
+
+# These exact roots were retired from source-only capability packages. They are
+# accepted only when present in an older Git release baseline, never as current
+# chart identities or discovery aliases.
+RETIRED_BASELINE_CHART_ROOTS = frozenset({
+    "charts/capabilities/cache/v9",
+    "charts/capabilities/messaging/v0",
+    "charts/capabilities/connectivity/v0",
+})
 
 
 def _require_directory(path):
@@ -184,9 +193,9 @@ def resolve_dependency(source_name, repository, dependency_name, index=None, cha
 def baseline_chart_index(entries, read_chart):
     """Index a Git baseline using only the current bounded chart layout.
 
-    Old flat paths, retired package names, and alternate role layouts are not
-    migration aliases. A baseline must have the same chart roots as the current
-    catalog; dependency archives below a chart's `charts/` directory are ignored.
+    Old flat paths and alternate role layouts are not migration aliases. Only
+    explicitly retired roots are omitted from the baseline identity map;
+    dependency archives below a chart's `charts/` directory are ignored.
     """
     # platform-apps is validated per minor line by platform-release.py.
     entries = [(mode, path) for mode, path in entries
@@ -211,12 +220,16 @@ def baseline_chart_index(entries, read_chart):
         candidates[path] = (package_names[package_root], chart_root.as_posix(), version_stream)
 
     roots = [chart_root for _, chart_root, _ in candidates.values()]
+    retired_manifests = {f"{root}/Chart.yaml" for root in RETIRED_BASELINE_CHART_ROOTS}
+    retired_dependency_roots = tuple(f"{root}/charts/" for root in RETIRED_BASELINE_CHART_ROOTS)
     result = {}
     for _, path in entries:
         if not path.startswith("charts/") or not path.endswith("/Chart.yaml"):
             continue
         identity = candidates.get(path)
         if identity is None:
+            if path in retired_manifests or any(path.startswith(root) for root in retired_dependency_roots):
+                continue
             if any(path.startswith(f"{root}/charts/") for root in roots):
                 continue
             raise ValueError(f"Unrecognized baseline chart root: {path}")

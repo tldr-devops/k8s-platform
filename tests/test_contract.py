@@ -110,6 +110,28 @@ def _make_versioning_repo(temporary):
     return repo
 
 
+def _add_retired_roots_to_baseline(repo):
+    roots = {
+        "cache": repo / "charts" / "capabilities" / "cache" / "v9",
+        "messaging": repo / "charts" / "capabilities" / "messaging" / "v0",
+    }
+    for name, root in roots.items():
+        root.mkdir(parents=True)
+        version = "9.0.0" if name == "cache" else "0.1.0"
+        (root / "Chart.yaml").write_text(f"name: {name}\nversion: {version}\n")
+    subprocess.run(
+        ["git", "add", "charts/capabilities/cache", "charts/capabilities/messaging"],
+        cwd=repo,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "commit", "-qm", "pre-retirement baseline"],
+        cwd=repo,
+        check=True,
+    )
+    return roots
+
+
 def _make_empty_baseline_repo(temporary, chart_marker=False):
     repo = pathlib.Path(temporary) / "repo"
     repo.mkdir()
@@ -152,7 +174,9 @@ class Contract(unittest.TestCase):
             Loader=yaml.BaseLoader,
         )
         inputs = workflow["on"]["workflow_dispatch"]["inputs"]
-        self.assertEqual(set(inputs), {"chart"})
+        # The optional source-line input selects a platform-apps line (X/Y);
+        # a path input remains prohibited.
+        self.assertEqual(set(inputs), {"chart", "line"})
         publish_step = next(
             step
             for step in workflow["jobs"]["publish"]["steps"]
@@ -248,7 +272,7 @@ class Contract(unittest.TestCase):
             self.assertIn("Chart version graph consistent", result.stdout)
 
             access = build_index(root / "charts")["access"] / "Chart.yaml"
-            access.write_text(access.read_text().replace("version: 0.1.0", "version: 0.1.1", 1))
+            access.write_text(access.read_text().replace("version: 0.1.1", "version: 0.1.2", 1))
             result = subprocess.run(
                 [sys.executable, "scripts/version-charts.py", "--base", "HEAD", "--check"],
                 cwd=root,
@@ -256,7 +280,23 @@ class Contract(unittest.TestCase):
                 capture_output=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("First-release version mismatch for access: expected 0.1.0, found 0.1.1", result.stderr)
+            self.assertIn("First-release version mismatch for access: expected 0.1.1, found 0.1.2", result.stderr)
+
+    def test_versioning_accepts_explicitly_retired_source_roots_in_baseline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = _make_versioning_repo(temporary)
+            retired_roots = _add_retired_roots_to_baseline(root)
+            for chart_root in retired_roots.values():
+                shutil.rmtree(chart_root)
+                chart_root.parent.rmdir()
+            result = subprocess.run(
+                [sys.executable, "scripts/version-charts.py", "--base", "HEAD", "--check"],
+                cwd=root,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Chart version graph consistent", result.stdout)
 
     def test_versioning_rejects_a_nonempty_unrecognized_chart_baseline(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -289,7 +329,7 @@ class Contract(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             updated = build_index(root / "charts")
-            affected = {"postgresql", "databases"}
+            affected = {"postgresql"}
             for name, chart_root in updated.items():
                 expected = _next_patch(baseline_versions[name]) if name in affected else baseline_versions[name]
                 self.assertEqual(y(chart_root / "Chart.yaml")["version"], expected, name)
@@ -298,16 +338,16 @@ class Contract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = _make_versioning_repo(temporary)
             baseline_versions = _versions(root)
-            databases = build_index(root / "charts")["databases"]
-            lock_path = databases / "Chart.lock"
+            networking = build_index(root / "charts")["networking"]
+            lock_path = networking / "Chart.lock"
             lock = y(lock_path)
-            external = next(dep for dep in lock["dependencies"] if dep["repository"].startswith("https://"))
+            external = next(dep for dep in lock["dependencies"] if dep["repository"].startswith("oci://"))
             old_source = external["repository"]
             lines = []
             for line in lock_path.read_text().splitlines(keepends=True):
                 if "repository:" in line:
                     updated, old = _replace_yaml_scalar(
-                        line, "repository", "https://example.invalid/changed-source"
+                        line, "repository", "oci://example.invalid/changed-source"
                     )
                     if old == old_source:
                         line = updated
@@ -322,7 +362,7 @@ class Contract(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             updated = build_index(root / "charts")
-            for name in ("databases",):
+            for name in ("networking",):
                 self.assertEqual(y(updated[name] / "Chart.yaml")["version"], _next_patch(baseline_versions[name]), name)
             self.assertEqual(y(updated["postgresql"] / "Chart.yaml")["version"], baseline_versions["postgresql"])
 
@@ -330,17 +370,17 @@ class Contract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = _make_versioning_repo(temporary)
             baseline_versions = _versions(root)
-            databases = build_index(root / "charts")["databases"]
-            lock_path = databases / "Chart.lock"
+            networking = build_index(root / "charts")["networking"]
+            lock_path = networking / "Chart.lock"
             lines = []
             in_target_dependency = False
             changed = False
             for line in lock_path.read_text().splitlines(keepends=True):
                 if line.startswith("- name:"):
-                    in_target_dependency = line.strip() == "- name: cloudnative-pg"
+                    in_target_dependency = line.strip() == "- name: gateway-helm"
                 if in_target_dependency and line.lstrip().startswith("version:"):
-                    line, old = _replace_yaml_scalar(line, "version", "0.29.3")
-                    changed = old == "0.29.2"
+                    line, old = _replace_yaml_scalar(line, "version", "1.10.1")
+                    changed = old == "1.10.0"
                 lines.append(line)
             self.assertTrue(changed, "fixture should change one external Chart.lock dependency version")
             lock_path.write_text("".join(lines))
@@ -353,31 +393,29 @@ class Contract(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             updated = build_index(root / "charts")
-            for name in ("databases",):
+            for name in ("networking",):
                 self.assertEqual(y(updated[name] / "Chart.yaml")["version"], _next_patch(baseline_versions[name]), name)
             self.assertEqual(y(updated["postgresql"] / "Chart.yaml")["version"], baseline_versions["postgresql"])
 
     def test_versioning_external_chart_yaml_repository_or_version_changes_bump(self):
-        for field, replacement in (
-            ("repository", "https://example.invalid/changed-source"),
-            ("version", "0.29.3"),
-        ):
+        for field in ("repository", "version"):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
                 root = _make_versioning_repo(temporary)
                 baseline_versions = _versions(root)
-                databases = build_index(root / "charts")["databases"]
-                chart_path = databases / "Chart.yaml"
+                networking = build_index(root / "charts")["networking"]
+                chart_path = networking / "Chart.yaml"
                 lines = []
                 in_target_dependency = False
                 changed = False
                 for line in chart_path.read_text().splitlines(keepends=True):
                     if line.lstrip().startswith("- name:"):
-                        in_target_dependency = line.strip() == "- name: cloudnative-pg"
+                        in_target_dependency = line.strip() == "- name: gateway-helm"
                     if in_target_dependency and line.lstrip().startswith(field + ":"):
-                        line, old = _replace_yaml_scalar(line, field, replacement)
+                        value = "oci://example.invalid/changed-source" if field == "repository" else "1.10.1"
+                        line, old = _replace_yaml_scalar(line, field, value)
                         changed = old is not None
                     lines.append(line)
-                self.assertTrue(changed, f"fixture should change cloudnative-pg {field}")
+                self.assertTrue(changed, f"fixture should change gateway-helm {field}")
                 chart_path.write_text("".join(lines))
 
                 result = subprocess.run(
@@ -388,7 +426,7 @@ class Contract(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 updated = build_index(root / "charts")
-                for name in ("databases",):
+                for name in ("networking",):
                     self.assertEqual(y(updated[name] / "Chart.yaml")["version"], _next_patch(baseline_versions[name]), name)
                 self.assertEqual(y(updated["postgresql"] / "Chart.yaml")["version"], baseline_versions["postgresql"])
 

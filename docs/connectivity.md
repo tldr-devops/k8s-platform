@@ -1,19 +1,19 @@
 # VPN and tunnels
 
-The `connectivity` category adds two independent optional connections:
+Two independent optional connections are available:
 
 | Component | Purpose | What is implemented |
 |---|---|---|
-| Tailscale | Access to the **private Gateway** from the tailnet | Official Helm dependency, existing OAuth Secret, API proxy and IngressClass disabled |
-| cloudflared | Publishing selected routes of the **public Gateway** | Helm templates: Deployment, tunnel configuration, CiliumNetworkPolicy, probes, PDB |
+| Tailscale | Access to the **private Gateway** from the tailnet | Official `tailscale-operator` 1.104.7 through the guarded `catalog.tailscaleOperator` recipe in `platform-apps`, existing OAuth Secret, API proxy and IngressClass disabled |
+| cloudflared | Publishing selected routes of the **public Gateway** | Standalone `cloudflared` integration chart (`charts/integrations/cloudflared/v2026`): Deployment, tunnel configuration, CiliumNetworkPolicy, probes, PDB |
 
-No component is enabled by default. Public and private routes are not combined in one Gateway. Enabling VPN does not replace Authentik/OIDC and RBAC of applications. The minimal profile includes Tailscale; cloudflared is enabled by a separate overlay. The GitOps adapter places Tailscale in `connectivity` and the tunnel connector in `public-tunnels`. For direct Helm installation, also use separate releases and namespaces: privileged proxy pods and the public tunnel Secret must not share an access scope with tenant applications.
+No component is enabled by default. Public and private routes are not combined in one Gateway. Enabling VPN does not replace Authentik/OIDC and RBAC of applications. The minimal profile's opt-in `profiles/minimal/platform-apps/tailscale-operator.yaml` overlay enables Tailscale in the `connectivity` namespace; cloudflared stays disabled in the base minimal bundle and is enabled by the separate `public-cloudflare.yaml` overlay as a standalone release. The GitOps adapter places Tailscale in `connectivity` and the tunnel connector in `public-tunnels`. For direct Helm installation, also use separate releases and namespaces: privileged proxy pods and the public tunnel Secret must not share an access scope with tenant applications. There is no combined `connectivity` chart; install the Tailscale operator and the cloudflared connector as separate releases and review release ownership and CRDs before any cutover from a previously installed package.
 
 ## Implemented components
 
 ### Tailscale
 
-The operator is installed in a separate `connectivity` namespace. The consumer pre-creates the Secret `operator-oauth` with keys `client_id` and `client_secret` in this namespace, for example via Sealed Secrets or External Secrets. Passwords and OAuth credentials in Helm values are forbidden. `tailscale.oauthSecretVolume` allows changing the Secret source while keeping the file names.
+The operator is installed in a separate `connectivity` namespace. The consumer pre-creates the Secret `operator-oauth` with keys `client_id` and `client_secret` in this namespace, for example via Sealed Secrets or External Secrets. Passwords and OAuth credentials in Helm values are forbidden; the `platform-apps` validation guard rejects non-empty `oauth.clientId`/`oauth.clientSecret`/`oauth.audience` and any `apiServerProxyConfig` mode other than the string `"false"` for both the named recipe and direct inline HTTP applications whose source has chart `tailscale-operator` (any repository URL). `tailscale.oauthSecretVolume` allows changing the Secret source while keeping the file names.
 
 The private Gateway creates a Service with `type: LoadBalancer`, `loadBalancerClass: tailscale`, and no NodePort. This Service is managed by the Tailscale operator, not a public cloud LB. Tags `tag:k8s-operator` and `tag:platform-private`, their owners, OAuth scopes, and allowed users are set in the consumer's tailnet configuration. Allowing specific groups and ports is recommended; universal allowance `* -> *` is not in the template.
 

@@ -151,10 +151,6 @@ global:
 features:
   certManager:
     enabled: false
-  kyverno:
-    enabled: false
-  trivyOperator:
-    enabled: false
 certManager:
   crds:
     enabled: true
@@ -163,11 +159,9 @@ certManager:
     enabled: true
     servicemonitor:
       enabled: false
-kyverno: {}
 clusterIssuers: {}
 certificates: {}
 clusterPolicies: {}
-trivyOperator: {}
 tenantPolicies:
   enabled: false
   action: Audit

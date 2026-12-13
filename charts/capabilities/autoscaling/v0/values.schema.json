@@ -791,60 +791,6 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "metricsServer": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "vpa": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        },
-        "keda": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
-        }
-      }
-    },
-    "metricsServer": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "vpa": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "keda": {
-      "type": "object",
-      "additionalProperties": true
-    },
     "verticalPodAutoscalers": {
       "type": "object",
       "additionalProperties": {

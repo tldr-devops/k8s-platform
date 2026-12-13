@@ -7,7 +7,7 @@ its chart version. Cached subcharts and vendor files are not package roots.
 
 | Domain | Packages |
 | --- | --- |
-| `capabilities` | access, applications, autoscaling, backup, cache, connectivity, databases, delivery, messaging, networking, object-storage, observability, secrets, security, storage, tenants |
+| `capabilities` | access, applications, autoscaling, backup, databases, delivery, networking, object-storage, observability, secrets, security, storage, tenants |
 | `agents` | telemetry-agent |
 | `crds` | gateway-crds |
 | `instances` | kafka, postgresql, rabbitmq |
@@ -35,7 +35,10 @@ require an exact version, and OCI digests are emitted only through Flux's
 owns organization/controller/bootstrap/repository structure and may add one
 explicitly pinned `platform-apps` bundle link per cluster. It does not duplicate
 the app catalog or application delivery resources. Native dependencies within
-individual charts remain version-pinned.
+individual charts remain version-pinned. The former source-only `messaging`
+capability is retired; Kafka and RabbitMQ instance charts and the RabbitMQ
+operator remain independent roots, while NATS and Strimzi stay in the disabled
+`platform-apps` source catalog.
 
 For retained wrappers with a verified primary application, the initial migrated
 chart version is `MAJOR.0.0` and the path uses `vMAJOR`. For example, `delivery`

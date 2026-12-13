@@ -791,43 +791,27 @@
     "enabled": {
       "type": "boolean"
     },
-    "features": {
+    "identity": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "oauth2Proxy": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
+        "enabled": {
+          "type": "boolean"
         },
-        "authentik": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "enabled"
-          ]
+        "namespaceOverride": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
+        },
+        "authentikRelease": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
         }
-      }
-    },
-    "oauth2Proxy": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "authentik": {
-      "type": "object",
-      "additionalProperties": true
+      },
+      "required": [
+        "enabled",
+        "namespaceOverride",
+        "authentikRelease"
+      ]
     },
     "blueprint": {
       "type": "object",

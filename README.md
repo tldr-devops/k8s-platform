@@ -42,7 +42,7 @@ chart tests (`bash tests/ci-gitops-generator.sh` and
 
 ## Reference profile (for manual chart adoption)
 
-`profiles/minimal/values.yaml` is the canonical reference bundle enabling identity, delivery, networking, security baseline, secrets, databases, autoscaling, and private connectivity. Its overlays (`single-node.yaml`, `public-cloudflare.yaml`, `cilium-k0s.yaml`) are reference values, not installable releases. Copy and overlay per-chart sections with applicable `global` settings; keep controllers and stateful instances in separate release lifecycles.
+`profiles/minimal/values.yaml` is the canonical reference bundle enabling identity, delivery, networking, security baseline, secrets, databases, and autoscaling. Its overlays (`single-node.yaml`, `public-cloudflare.yaml`, `platform-apps/cilium-k0s.yaml`, `platform-apps/tailscale-operator.yaml`) are reference values, not installable releases. Copy and overlay per-chart sections with applicable `global` settings; keep controllers and stateful instances in separate release lifecycles. Controller selections in `platform-apps.catalog` are separate releases; stage operators and verify CRDs before applying their custom resources.
 
 Other reference profiles:
 - `profiles/management` — Platform team control plane

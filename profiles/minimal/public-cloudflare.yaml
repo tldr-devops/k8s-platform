@@ -5,20 +5,22 @@ global:
     network:
       gateways:
         public:
+          enabled: true
           driver: envoyGateway
           className: platform-public-envoy
           serviceType: ClusterIP
           loadBalancerClass: ''
           serviceName: gateway-public
 networking:
+  routing:
+    publicEnabled: true
   features:
     envoyGateway: {enabled: true}
-connectivity:
-  cloudflared:
-    enabled: true
-    mode: local
-    tunnel:
-      existingSecret: cloudflared-credentials
-    networkPolicy:
-      originTargetPort: 10443
+cloudflared:
+  enabled: true
+  mode: local
+  tunnel:
+    existingSecret: cloudflared-credentials
+  networkPolicy:
+    originTargetPort: 10443
 # Consumer supplies tunnel.id, public route inventory, origin.serverName, optional private-CA Secret.
