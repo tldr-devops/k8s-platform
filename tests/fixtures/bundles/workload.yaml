@@ -1,0 +1,27 @@
+# Test-only reusable workload overlay; no cluster endpoints or application instances.
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+  tenantPolicies:
+    enabled: true
+    action: Audit
+secrets:
+  enabled: true
+observability:
+  enabled: true
+platform-apps:
+  catalog:
+    externalSecrets:
+      enabled: true
+    opentelemetryOperator:
+      enabled: true
+    kyverno:
+      enabled: true
+autoscaling:
+  enabled: true
+tenants:
+  enabled: true
+applications:
+  enabled: true

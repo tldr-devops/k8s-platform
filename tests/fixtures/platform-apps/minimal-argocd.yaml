@@ -1,0 +1,21 @@
+# Test-only platform-apps overlay: enable the existing Argo CD catalog recipe
+# with the former minimal profile's controller parameters and replica counts.
+# Delivery identity ConfigMaps and network policies remain in the delivery
+# capability chart; pass ../delivery-identity.yaml to that chart to restore the
+# custom child-Application health check.
+enabled: true
+catalog:
+  argoCd:
+    enabled: true
+    values:
+      configs:
+        params:
+          server.insecure: true
+      server:
+        replicas: 2
+      repoServer:
+        replicas: 2
+      controller:
+        replicas: 1
+      applicationSet:
+        replicas: 2

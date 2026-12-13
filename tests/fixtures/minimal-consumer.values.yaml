@@ -1,0 +1,26 @@
+# Synthetic test fixture; replace all example.invalid hosts in your own repository.
+global:
+  clusterName: cluster-01
+  domain: apps.example.invalid
+  storageClass: local-path
+  platform:
+    identity:
+      baseURL: https://auth.apps.example.invalid
+      argocd:
+        url: https://argo.apps.example.invalid
+    dns:
+      internal:
+        zone: apps.example.invalid
+    labels:
+      common:
+        app.kubernetes.io/part-of: k8s-platform
+access:
+  networkPolicy:
+    database:
+      backupHosts:
+      - s3.example.invalid
+delivery:
+  networkPolicy:
+    gitHosts:
+    - git.example.invalid
+    - registry.example.invalid

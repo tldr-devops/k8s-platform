@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Package
-metadata:
-  name: gateway-crds
-  version: 1.0.0
-spec:
-  chartPath: charts/crds/gateway-crds/v1
-  status: unpublished
-  sourceOnly: true

@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Package
-metadata:
-  name: rabbitmq
-  version: 0.1.0
-spec:
-  chartPath: charts/instances/rabbitmq/v0
-  status: unpublished
-  sourceOnly: true

@@ -1,0 +1,10 @@
+# Chart-owned identity-only access values. Upstream Authentik itself is installed
+# separately as the platform-apps catalog.authentik pin (2026.8.5); set its
+# existingSecret secretName, external PostgreSQL env/volumes (see
+# charts/compositions/platform-apps/0/1/presets/minimal-authentik.yaml) and
+# any server.route hostnames there under catalog.authentik.values, never
+# inline secret_key or database passwords.
+identity:
+  enabled: true
+  namespaceOverride: access
+  authentikRelease: authentik

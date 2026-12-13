@@ -1,0 +1,15 @@
+# Test-only platform-apps overlay: preserve single-node replica values
+# Argo CD replica counts. Apply after argocd.yaml.
+enabled: true
+catalog:
+  argoCd:
+    enabled: true
+    values:
+      server:
+        replicas: 1
+      repoServer:
+        replicas: 1
+      controller:
+        replicas: 1
+      applicationSet:
+        replicas: 1

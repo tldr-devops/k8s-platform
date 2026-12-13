@@ -1,0 +1,26 @@
+# Test-only public transport overlay: dedicated Envoy data plane with ClusterIP; no public NodePort/LB.
+# Private Cilium/Tailscale Gateway remains separate.
+global:
+  platform:
+    network:
+      gateways:
+        public:
+          enabled: true
+          driver: envoyGateway
+          className: platform-public-envoy
+          serviceType: ClusterIP
+          loadBalancerClass: ''
+          serviceName: gateway-public
+networking:
+  routing:
+    publicEnabled: true
+  features:
+    envoyGateway: {enabled: true}
+cloudflared:
+  enabled: true
+  mode: local
+  tunnel:
+    existingSecret: cloudflared-credentials
+  networkPolicy:
+    originTargetPort: 10443
+# Consumer supplies tunnel.id, public route inventory, origin.serverName, optional private-CA Secret.

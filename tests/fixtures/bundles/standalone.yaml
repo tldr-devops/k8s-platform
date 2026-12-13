@@ -1,0 +1,20 @@
+# Test-only reusable standalone overlay; no cluster endpoints or application instances.
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+secrets:
+  enabled: true
+autoscaling:
+  enabled: true
+observability:
+  enabled: true
+platform-apps:
+  catalog:
+    externalSecrets:
+      enabled: true
+    opentelemetryOperator:
+      enabled: true
+    kyverno:
+      enabled: true

@@ -1,0 +1,12 @@
+# Test-only reusable production overlay; no cluster endpoints or application instances.
+global:
+  environment: production
+  platform:
+    availability:
+      replicas: 3
+    backup:
+      retention: 90d
+security:
+  tenantPolicies:
+    enabled: true
+    action: Deny

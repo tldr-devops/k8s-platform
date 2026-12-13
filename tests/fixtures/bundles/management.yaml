@@ -1,0 +1,26 @@
+# Test-only management bundle fixture.
+security:
+  enabled: true
+  features:
+    certManager:
+      enabled: true
+secrets:
+  enabled: true
+observability:
+  enabled: true
+platform-apps:
+  catalog:
+    sealedSecrets:
+      enabled: true
+    externalSecrets:
+      enabled: true
+    opentelemetryOperator:
+      enabled: true
+    kyverno:
+      enabled: true
+access:
+  enabled: true
+delivery:
+  enabled: true
+backup:
+  enabled: true

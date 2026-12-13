@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Package
-metadata:
-  name: gitops-repo
-  version: 0.1.0
-spec:
-  chartPath: charts/generators/gitops-repo/v0
-  status: unpublished
-  sourceOnly: true

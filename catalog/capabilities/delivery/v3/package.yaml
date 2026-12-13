@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Package
-metadata:
-  name: delivery
-  version: 3.0.1
-spec:
-  chartPath: charts/capabilities/delivery/v3
-  status: unpublished
-  sourceOnly: true
