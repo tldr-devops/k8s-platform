@@ -44,8 +44,12 @@ EMPTY_BASELINE_RELEASE_VERSIONS={
     'secrets':'0.1.2',
     'security':'0.1.1',
     'storage':'1.0.1',
-    'telemetry-agent':'0.1.2',
+    'telemetry-agent':'0.1.3',
+    'telemetry-agent-standalone':'0.1.0',
     'tenants':'0.1.1',
+}
+NEW_CHART_INITIAL_RELEASE_VERSIONS={
+    'telemetry-agent-standalone':'0.1.0',
 }
 
 
@@ -167,8 +171,17 @@ def main():
                 )
     else:
         missing=sorted(set(paths)-set(baseline_roots)-{'platform-apps'})
-        if missing:
-            sys.exit('Missing current chart identities from selected baseline: '+', '.join(missing))
+        unknown=sorted(set(missing)-set(NEW_CHART_INITIAL_RELEASE_VERSIONS))
+        if unknown:
+            sys.exit('Missing current chart identities from selected baseline: '+', '.join(unknown))
+        for name in missing:
+            current=yaml.safe_load((paths[name]/'Chart.yaml').read_text())
+            expected=NEW_CHART_INITIAL_RELEASE_VERSIONS[name]
+            if current.get('version')!=expected:
+                sys.exit(
+                    f'Initial version mismatch for new chart {name}: expected {expected}, '
+                    f'found {current.get("version")}'
+                )
 
     changed=set()
     for name,current_root in paths.items():

@@ -1,0 +1,39 @@
+features:
+  agent:
+    enabled: true
+  gateway:
+    enabled: true
+
+global:
+  clusterName: example-cluster
+  environment: development
+gateway:
+  extraEnvs:
+    - name: TELEMETRY_EXPORTER_AUTHORIZATION
+      valueFrom:
+        secretKeyRef:
+          name: victoria-auth
+          key: authorization
+  alternateConfig:
+    processors:
+      resource/custom:
+        attributes:
+          - key: platform.team
+            value: example
+            action: upsert
+    exporters:
+      otlphttp/victoria:
+        endpoint: https://victoria.example.invalid
+        traces_endpoint: https://victoria.example.invalid/v1/traces
+        metrics_endpoint: https://victoria.example.invalid/v1/metrics
+        logs_endpoint: https://victoria.example.invalid/v1/logs
+    service:
+      pipelines:
+        traces:
+          exporters: [otlphttp/victoria, spanmetrics]
+        metrics:
+          exporters: [otlphttp/victoria]
+        metrics/log-count:
+          exporters: [otlphttp/victoria]
+        logs:
+          exporters: [otlphttp/victoria]

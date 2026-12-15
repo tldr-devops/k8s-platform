@@ -17,8 +17,9 @@ metadata:
   labels:
     {{- include "telemetry.labels" $root | nindent 4 }}
 rules:
+  {{- if eq $role "agent" }}
   - apiGroups: [""]
-    resources: [pods, namespaces, nodes]
+    resources: [pods, namespaces]
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [replicasets, deployments, daemonsets, statefulsets]
@@ -26,13 +27,20 @@ rules:
   - apiGroups: [batch]
     resources: [jobs, cronjobs]
     verbs: [get, list, watch]
-  {{- if eq $role "agent" }}
+  {{- if $root.Values.agent.nodeMetrics }}
   - apiGroups: [""]
-    resources: [nodes/stats, nodes/metrics]
+    resources: [nodes/stats]
     verbs: [get]
+  {{- end }}
   {{- else }}
   - apiGroups: [""]
-    resources: [events, namespaces/status, nodes/spec, pods/status, replicationcontrollers, replicationcontrollers/status, resourcequotas, services, persistentvolumes, persistentvolumeclaims]
+    resources: [pods, namespaces, nodes, services, events, namespaces/status, nodes/spec, pods/status, replicationcontrollers, replicationcontrollers/status, resourcequotas, persistentvolumes, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets, deployments, daemonsets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
     verbs: [get, list, watch]
   - apiGroups: [events.k8s.io]
     resources: [events]

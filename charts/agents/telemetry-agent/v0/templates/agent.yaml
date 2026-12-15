@@ -28,7 +28,7 @@ spec:
     capabilities: {drop: [ALL]}
     seccompProfile: {type: RuntimeDefault}
   env:
-    {{- include "telemetry.env" . | nindent 4 }}
+    {{- include "telemetry.env" (dict "root" . "forward" .Values.cluster.enabled) | nindent 4 }}
   ports:
     - {name: otlp-grpc, port: 4317}
     - {name: otlp-http, port: 4318}
@@ -39,6 +39,16 @@ spec:
     - name: pod-logs
       hostPath:
         path: {{ .Values.agent.hostLogPath | quote }}
+        type: Directory
+    {{- end }}
+    {{- if .Values.agent.hostMetrics }}
+    - name: host-proc
+      hostPath:
+        path: {{ .Values.agent.hostProcPath | quote }}
+        type: Directory
+    - name: host-sys
+      hostPath:
+        path: {{ .Values.agent.hostSysPath | quote }}
         type: Directory
     {{- end }}
     {{- if .Values.agent.checkpoint.enabled }}
@@ -61,6 +71,10 @@ spec:
     - {name: temporary, mountPath: /tmp}
     {{- if .Values.agent.logs }}
     - {name: pod-logs, mountPath: /var/log/pods, readOnly: true}
+    {{- end }}
+    {{- if .Values.agent.hostMetrics }}
+    - {name: host-proc, mountPath: /hostfs/proc, readOnly: true}
+    - {name: host-sys, mountPath: /hostfs/sys, readOnly: true}
     {{- end }}
     {{- if .Values.agent.checkpoint.enabled }}
     - {name: checkpoints, mountPath: /var/lib/otelcol}
@@ -96,6 +110,28 @@ spec:
         storage: file_storage
         {{- end }}
         operators:
+          - type: regex_parser
+            id: extract-kubernetes-attributes
+            parse_from: attributes["log.file.path"]
+            regex: '^.*/(?P<namespace>[^_]+)_(?P<pod_name>[^_]+)_(?P<pod_uid>[^/]+)/(?P<container_name>[^/]+)/(?P<restart_count>[^/]+)\.log$'
+            cache: {size: 10000}
+            on_error: send
+          - type: move
+            from: attributes.namespace
+            to: resource["k8s.namespace.name"]
+            on_error: send
+          - type: move
+            from: attributes.pod_name
+            to: resource["k8s.pod.name"]
+            on_error: send
+          - type: move
+            from: attributes.pod_uid
+            to: resource["k8s.pod.uid"]
+            on_error: send
+          - type: move
+            from: attributes.container_name
+            to: resource["k8s.container.name"]
+            on_error: send
           - {type: container, id: container-parser}
       {{- end }}
       {{- if .Values.agent.nodeMetrics }}
@@ -108,6 +144,18 @@ spec:
         ca_file: /etc/kubelet-ca/ca.crt
         {{- end }}
         metric_groups: [node, pod, container, volume]
+      {{- end }}
+      {{- if .Values.agent.hostMetrics }}
+      hostmetrics:
+        root_path: /hostfs
+        collection_interval: 30s
+        scrapers:
+          cpu: {}
+          disk: {}
+          load: {}
+          memory: {}
+          network: {}
+          paging: {}
       {{- end }}
     processors:
       {{- include "telemetry.processors" . | nindent 6 }}
@@ -122,20 +170,20 @@ spec:
           - sources: [{from: resource_attribute, name: k8s.pod.ip}]
           - sources: [{from: connection}]
     exporters:
-      {{- include "telemetry.exporter" (dict "Values" .Values "persistent" .Values.agent.checkpoint.enabled) | nindent 6 }}
+      {{- include "telemetry.agentExporter" . | nindent 6 }}
     service:
       extensions: [health_check{{ if .Values.agent.checkpoint.enabled }}, file_storage{{ end }}]
       pipelines:
         logs:
           receivers: [otlp{{ if .Values.agent.logs }}, filelog{{ end }}]
           processors: [memory_limiter, k8sattributes, resource/platform, batch]
-          exporters: [otlp/clickstack]
+          exporters: [{{ if .Values.cluster.enabled }}otlp/gateway{{ else }}{{ include "telemetry.backendExporterName" . }}{{ end }}]
         metrics:
-          receivers: [otlp{{ if .Values.agent.nodeMetrics }}, kubeletstats{{ end }}]
+          receivers: [otlp{{ if .Values.agent.nodeMetrics }}, kubeletstats{{ end }}{{ if .Values.agent.hostMetrics }}, hostmetrics{{ end }}]
           processors: [memory_limiter, k8sattributes, resource/platform, batch]
-          exporters: [otlp/clickstack]
+          exporters: [{{ if .Values.cluster.enabled }}otlp/gateway{{ else }}{{ include "telemetry.backendExporterName" . }}{{ end }}]
         traces:
           receivers: [otlp]
           processors: [memory_limiter, k8sattributes, resource/platform, batch]
-          exporters: [otlp/clickstack]
+          exporters: [{{ if .Values.cluster.enabled }}otlp/gateway{{ else }}{{ include "telemetry.backendExporterName" . }}{{ end }}]
 {{- end }}

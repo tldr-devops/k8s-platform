@@ -1,9 +1,13 @@
 # For this chart; install OpenTelemetry Operator first.
 exporter:
-  endpoint: otlp.example.invalid:4317
-  apiKeySecretName: clickstack-ingestion
-  apiKeySecretKey: api-key
+  backend: clickstack
+  endpoint: clickstack.example.invalid:4317
+  authSecretRef:
+    name: clickstack-ingestion
+    key: api-key
   insecure: false
+resourceAttributes:
+  platform.team: example
 agent:
   enabled: true
 cluster:

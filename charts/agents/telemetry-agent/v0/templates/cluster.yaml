@@ -27,7 +27,10 @@ spec:
     capabilities: {drop: [ALL]}
     seccompProfile: {type: RuntimeDefault}
   env:
-    {{- include "telemetry.env" . | nindent 4 }}
+    {{- include "telemetry.env" (dict "root" . "forward" false) | nindent 4 }}
+  ports:
+    - {name: otlp-grpc, port: 4317}
+    - {name: otlp-http, port: 4318}
   {{- if (default .Values.global.platform.telemetry.caSecretName .Values.exporter.caSecretName) }}
   volumes:
     - name: exporter-ca
@@ -41,6 +44,55 @@ spec:
       health_check:
         endpoint: 0.0.0.0:13133
     receivers:
+      otlp:
+        protocols:
+          grpc: {endpoint: 0.0.0.0:4317}
+          http: {endpoint: 0.0.0.0:4318}
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: kubernetes-pods
+              scrape_interval: 30s
+              kubernetes_sd_configs:
+                - role: pod
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape, __meta_kubernetes_pod_label_prometheus_io_scrape]
+                  action: keep
+                  regex: '^(true;.*|.*;true)$'
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+                  action: replace
+                  regex: (.+)
+                  target_label: __metrics_path__
+                - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+                  action: replace
+                  regex: '([^:]+)(?::\d+)?;(\d+)'
+                  replacement: '$1:$2'
+                  target_label: __address__
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scheme]
+                  action: replace
+                  regex: (https?)
+                  target_label: __scheme__
+            - job_name: kubernetes-services
+              scrape_interval: 30s
+              kubernetes_sd_configs:
+                - role: service
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape, __meta_kubernetes_service_label_prometheus_io_scrape]
+                  action: keep
+                  regex: '^(true;.*|.*;true)$'
+                - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_path]
+                  action: replace
+                  regex: (.+)
+                  target_label: __metrics_path__
+                - source_labels: [__address__, __meta_kubernetes_service_annotation_prometheus_io_port]
+                  action: replace
+                  regex: '([^:]+)(?::\d+)?;(\d+)'
+                  replacement: '$1:$2'
+                  target_label: __address__
+                - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scheme]
+                  action: replace
+                  regex: (https?)
+                  target_label: __scheme__
       k8s_cluster:
         collection_interval: 30s
         node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
@@ -51,17 +103,67 @@ spec:
           - {name: events, mode: watch, group: events.k8s.io}
     processors:
       {{- include "telemetry.processors" . | nindent 6 }}
+      k8sattributes:
+        auth_type: serviceAccount
+        extract:
+          metadata: [k8s.namespace.name, k8s.pod.name, k8s.pod.uid, k8s.node.name, k8s.deployment.name, k8s.statefulset.name, k8s.daemonset.name, k8s.job.name, k8s.cronjob.name]
+        pod_association:
+          - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+          - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+          - sources: [{from: connection}]
+      resource/log_count:
+        attributes:
+          - {key: k8s.pod.uid, action: delete}
+          - {key: k8s.pod.name, action: delete}
+          - {key: k8s.container.id, action: delete}
+          - {key: container.id, action: delete}
+          - {key: service.instance.id, action: delete}
+      transform/log_count:
+        error_mode: ignore
+        log_statements:
+          - keep_keys(resource.attributes, ["k8s.cluster.name", "deployment.environment.name"])
+      resource/log_count_platform:
+        attributes:
+          - key: k8s.cluster.name
+            value: {{ .Values.global.clusterName | quote }}
+            action: upsert
+          - key: deployment.environment.name
+            value: {{ .Values.global.environment | quote }}
+            action: upsert
     exporters:
       {{- include "telemetry.exporter" . | nindent 6 }}
+    connectors:
+      count:
+        logs:
+          platform.log.record.count:
+            description: Count of log records grouped by severity number.
+            attributes:
+              - {key: severity_number, default_value: 0}
+      spanmetrics:
+        aggregation_cardinality_limit: 1000
+        exclude_dimensions: [span.name, collector.instance.id]
+        metrics_flush_interval: 60s
     service:
       extensions: [health_check]
       pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [{{ include "telemetry.backendExporterName" . }}, spanmetrics]
         metrics:
-          receivers: [k8s_cluster]
-          processors: [memory_limiter, resource/platform, batch]
-          exporters: [otlp/clickstack]
+          receivers: [otlp, prometheus, k8s_cluster, spanmetrics]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [{{ include "telemetry.backendExporterName" . }}]
+        metrics/log-count:
+          receivers: [count]
+          processors: [memory_limiter, resource/log_count_platform, batch]
+          exporters: [{{ include "telemetry.backendExporterName" . }}]
         logs:
-          receivers: [k8sobjects]
-          processors: [memory_limiter, resource/platform, batch]
-          exporters: [otlp/clickstack]
+          receivers: [otlp, k8sobjects]
+          processors: [memory_limiter, k8sattributes, resource/platform, batch]
+          exporters: [{{ include "telemetry.backendExporterName" . }}]
+        logs/count:
+          receivers: [otlp, k8sobjects]
+          processors: [memory_limiter, k8sattributes, resource/log_count, resource/platform, transform/log_count, batch]
+          exporters: [count]
 {{- end }}

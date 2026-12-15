@@ -11,7 +11,7 @@ CHART_PATHS = build_index(CHARTS)
 class ChartIndex(unittest.TestCase):
     def test_chart_metadata_and_schema(self):
         self.assertEqual(set(CHART_PATHS),EXPECTED_NAMES)
-        self.assertEqual(len(CHART_PATHS),23)
+        self.assertEqual(len(CHART_PATHS),24)
         for name,d in sorted(CHART_PATHS.items()):
             with self.subTest(chart=name):
                 chart=read(d/"Chart.yaml")
@@ -70,11 +70,30 @@ class ChartIndex(unittest.TestCase):
         root = resolve_chart("telemetry-agent", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.2")
+        self.assertEqual(chart["version"], "0.1.3")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         self.assertNotIn("helpers", schema["properties"])
         self.assertNotIn("helpers", read(root / "values.yaml"))
+    def test_standalone_telemetry_pins_two_native_upstream_aliases(self):
+        root = resolve_chart("telemetry-agent-standalone", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        lock = read(root / "Chart.lock")
+        self.assertEqual(chart["version"], "0.1.0")
+        self.assertEqual(chart["appVersion"], "0.166.0")
+        self.assertEqual(
+            [(dep["name"], dep["alias"], dep["version"], dep["condition"]) for dep in chart["dependencies"]],
+            [
+                ("opentelemetry-collector", "nodeAgent", "0.184.3", "features.agent.enabled"),
+                ("opentelemetry-collector", "gateway", "0.184.3", "features.gateway.enabled"),
+            ],
+        )
+        self.assertEqual(len(lock["dependencies"]), 2)
+        self.assertEqual({dep["version"] for dep in lock["dependencies"]}, {"0.184.3"})
+        self.assertEqual(
+            {dep["repository"] for dep in lock["dependencies"]},
+            {"https://open-telemetry.github.io/opentelemetry-helm-charts"},
+        )
     def test_databases_retains_cr_templates_without_controller_or_instance_dependencies(self):
         root = resolve_chart("databases", CHART_PATHS)
         chart = read(root / "Chart.yaml")

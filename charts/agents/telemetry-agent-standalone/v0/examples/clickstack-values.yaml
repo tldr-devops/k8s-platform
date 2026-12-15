@@ -1,0 +1,26 @@
+features:
+  agent:
+    enabled: true
+  gateway:
+    enabled: true
+
+global:
+  clusterName: example-cluster
+  environment: development
+gateway:
+  extraEnvs:
+    - name: TELEMETRY_EXPORTER_AUTHORIZATION
+      valueFrom:
+        secretKeyRef:
+          name: clickstack-auth
+          key: api-key
+  alternateConfig:
+    processors:
+      resource/custom:
+        attributes:
+          - key: platform.team
+            value: example
+            action: upsert
+    exporters:
+      otlp:
+        endpoint: clickstack.example.invalid:4317

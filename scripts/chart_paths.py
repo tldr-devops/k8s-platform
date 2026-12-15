@@ -22,7 +22,7 @@ ROLE_GROUPS = {
     ),
     ("operators",): ("rabbitmq-operator",),
     ("instances",): ("postgresql", "kafka", "rabbitmq"),
-    ("agents",): ("telemetry-agent",),
+    ("agents",): ("telemetry-agent", "telemetry-agent-standalone"),
     ("integrations",): ("cloudflared",),
     ("crds",): ("gateway-crds",),
     ("libraries",): ("helpers",),

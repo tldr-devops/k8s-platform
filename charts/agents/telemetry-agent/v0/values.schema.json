@@ -6,6 +6,7 @@
     "global",
     "image",
     "exporter",
+    "resourceAttributes",
     "agent",
     "cluster",
     "nodeSelector"
@@ -818,17 +819,35 @@
         }
       }
     },
+    "resourceAttributes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "properties": {}
+    },
     "exporter": {
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "backend",
         "endpoint",
         "insecure",
         "apiKeySecretName",
         "apiKeySecretKey",
-        "caSecretName"
+        "caSecretName",
+        "authSecretRef",
+        "signalEndpoints"
       ],
       "properties": {
+        "backend": {
+          "type": "string",
+          "enum": [
+            "clickstack",
+            "victoria",
+            "grafana"
+          ]
+        },
         "endpoint": {
           "type": "string"
         },
@@ -844,6 +863,43 @@
         },
         "caSecretName": {
           "type": "string"
+        },
+        "authSecretRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "signalEndpoints": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "traces",
+            "metrics",
+            "logs"
+          ],
+          "properties": {
+            "traces": {
+              "type": "string"
+            },
+            "metrics": {
+              "type": "string"
+            },
+            "logs": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -854,7 +910,10 @@
         "enabled",
         "logs",
         "nodeMetrics",
+        "hostMetrics",
         "hostLogPath",
+        "hostProcPath",
+        "hostSysPath",
         "kubeletInsecureSkipVerify",
         "kubeletCASecretName",
         "checkpoint",
@@ -871,7 +930,18 @@
         "nodeMetrics": {
           "type": "boolean"
         },
+        "hostMetrics": {
+          "type": "boolean"
+        },
         "hostLogPath": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "hostProcPath": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "hostSysPath": {
           "type": "string",
           "pattern": "^/"
         },

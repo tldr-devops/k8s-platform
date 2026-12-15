@@ -1,0 +1,17 @@
+apiVersion: v2
+name: telemetry-agent-standalone
+description: Standalone OpenTelemetry Collector node agent and gateway
+type: application
+version: 0.1.0
+appVersion: 0.166.0
+dependencies:
+  - name: opentelemetry-collector
+    alias: nodeAgent
+    version: 0.184.3
+    repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+    condition: features.agent.enabled
+  - name: opentelemetry-collector
+    alias: gateway
+    version: 0.184.3
+    repository: https://open-telemetry.github.io/opentelemetry-helm-charts
+    condition: features.gateway.enabled

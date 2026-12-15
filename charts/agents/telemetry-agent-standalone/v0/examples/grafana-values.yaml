@@ -1,0 +1,39 @@
+features:
+  agent:
+    enabled: true
+  gateway:
+    enabled: true
+
+global:
+  clusterName: example-cluster
+  environment: development
+gateway:
+  extraEnvs:
+    - name: TELEMETRY_EXPORTER_AUTHORIZATION
+      valueFrom:
+        secretKeyRef:
+          name: grafana-auth
+          key: authorization
+  alternateConfig:
+    processors:
+      resource/custom:
+        attributes:
+          - key: platform.team
+            value: example
+            action: upsert
+    exporters:
+      otlphttp/grafana:
+        endpoint: https://grafana.example.invalid
+        traces_endpoint: https://grafana.example.invalid/v1/traces
+        metrics_endpoint: https://grafana.example.invalid/v1/metrics
+        logs_endpoint: https://grafana.example.invalid/v1/logs
+    service:
+      pipelines:
+        traces:
+          exporters: [otlphttp/grafana, spanmetrics]
+        metrics:
+          exporters: [otlphttp/grafana]
+        metrics/log-count:
+          exporters: [otlphttp/grafana]
+        logs:
+          exporters: [otlphttp/grafana]

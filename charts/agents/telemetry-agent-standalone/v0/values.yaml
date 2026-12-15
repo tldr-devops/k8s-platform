@@ -1,0 +1,670 @@
+global:
+  clusterName: example
+  environment: production
+  domain: example.invalid
+  storageClass: ''
+  gatewayName: private
+  gatewayNamespace: networking
+  issuerName: ''
+  platform:
+    identity:
+      enabled: false
+      provider: authentik
+      namespace: access
+      baseURL: ''
+      issuerURL: ''
+      clientId: ''
+      argocd:
+        namespace: argocd
+        url: ''
+        clientId: argocd
+        applicationSlug: argocd
+        adminsGroup: platform-admins
+        viewersGroup: platform-viewers
+        projects:
+        - platform
+        clientSecretRef:
+          name: argocd-oidc
+          key: clientSecret
+        rootCA: ''
+    secrets:
+      storeName: ''
+      storeKind: ClusterSecretStore
+    backup:
+      retention: 30d
+      storageLocation: default
+      required: true
+    telemetry:
+      namespace: observability
+      endpoint: ''
+      apiKeySecretName: ''
+      caSecretName: ''
+      enabled: false
+      protocol: http/protobuf
+      logs: true
+      metrics: true
+      traces: true
+    registry:
+      prefix: ''
+      imagePullSecrets: []
+    scheduling:
+      nodeSelector: {}
+      tolerations: []
+      runtimeClassName: ''
+      priorityClassName: ''
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+    availability:
+      replicas: 2
+      mode: highAvailability
+      pdb:
+        enabled: true
+        maxUnavailable: 1
+    security:
+      tenantPolicy: restricted
+      psaVersion: v1.34
+      readOnlyRootFilesystem: true
+      automountServiceAccountToken: false
+      userNamespaces:
+        enabled: false
+    labels:
+      prefix: platform.example.org
+      common: {}
+    annotations:
+      common: {}
+    tenancy:
+      tenant: ''
+      owner: ''
+      costCenter: ''
+      dataClassification: internal
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+        ephemeral-storage: 64Mi
+      limits:
+        cpu: '1'
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 6
+      cpuTarget: 70
+      vpaMode: 'Off'
+    network:
+      clusterDomain: cluster.local
+      gateways:
+        private:
+          enabled: true
+          name: private
+          namespace: networking
+          className: platform-private
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: tailscale
+          serviceName: cilium-gateway-private
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+        public:
+          enabled: true
+          name: public
+          namespace: networking
+          className: platform-public
+          driver: cilium
+          serviceType: LoadBalancer
+          loadBalancerClass: ''
+          serviceName: cilium-gateway-public
+          addresses: []
+          sourceRanges: []
+          annotations: {}
+          port: 443
+          httpEnabled: false
+      routes: {}
+    tls:
+      enabled: true
+      mode: existingSecret
+      issuerRef:
+        name: ''
+        kind: ClusterIssuer
+      privateSecretName: gateway-private-tls
+      publicSecretName: gateway-public-tls
+    dns:
+      internal:
+        enabled: false
+        zone: ''
+        namespace: kube-system
+        configMapName: platform-dns-routes
+        ttl: 30
+        targets:
+          private: ''
+          public: ''
+      public:
+        enabled: false
+    cloud:
+      provider: generic
+      region: ''
+features:
+  agent:
+    enabled: false
+  gateway:
+    enabled: false
+nodeAgent:
+  nameOverride: telemetry-node-agent
+  mode: daemonset
+  replicaCount: 1
+  command:
+    name: otelcol-contrib
+  image:
+    repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
+    tag: 0.166.0
+    digest: sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    pullPolicy: IfNotPresent
+  rewriteDeprecatedComponentNames: true
+  service:
+    enabled: false
+  serviceAccount:
+    create: true
+    automountServiceAccountToken: true
+  clusterRole:
+    create: true
+    rules:
+    - apiGroups:
+      - ''
+      resources:
+      - nodes/stats
+      verbs:
+      - get
+  ports:
+    otlp:
+      enabled: false
+    otlp-http:
+      enabled: false
+    jaeger-compact:
+      enabled: false
+    jaeger-thrift:
+      enabled: false
+    jaeger-grpc:
+      enabled: false
+    zipkin:
+      enabled: false
+    metrics:
+      enabled: false
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+  - operator: Exists
+  presets:
+    logsCollection:
+      enabled: true
+      includeCollectorLogs: false
+      storeCheckpoints: true
+    hostMetrics:
+      enabled: true
+      hardenedMode: true
+    kubernetesAttributes:
+      enabled: true
+      extractAllPodLabels: false
+      extractAllPodAnnotations: false
+    kubeletMetrics:
+      enabled: false
+    resourceDetection:
+      enabled: true
+      env:
+        enabled: true
+      k8s_api:
+        enabled: false
+  securityContext:
+    runAsNonRoot: false
+    runAsUser: 0
+    runAsGroup: 0
+    privileged: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+      - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  podSecurityContext:
+    runAsNonRoot: false
+    runAsUser: 0
+    runAsGroup: 0
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  extraEnvs:
+  - name: OTEL_RESOURCE_ATTRIBUTES
+    value: '{{ include "telemetry-agent-standalone.resourceAttributes" . }}'
+  alternateConfig:
+    extensions:
+      health_check:
+        endpoint: ${env:MY_POD_IP}:13133
+    receivers:
+      filelog:
+        operators:
+        - type: regex_parser
+          id: extract-kubernetes-attributes
+          parse_from: attributes["log.file.path"]
+          regex: ^.*/(?P<namespace>[^_]+)_(?P<pod_name>[^_]+)_(?P<pod_uid>[^/]+)/(?P<container_name>[^/]+)/(?P<restart_count>[^/]+)\.log$
+          cache:
+            size: 10000
+          on_error: send
+        - type: move
+          from: attributes.namespace
+          to: resource["k8s.namespace.name"]
+          on_error: send
+        - type: move
+          from: attributes.pod_name
+          to: resource["k8s.pod.name"]
+          on_error: send
+        - type: move
+          from: attributes.pod_uid
+          to: resource["k8s.pod.uid"]
+          on_error: send
+        - type: move
+          from: attributes.container_name
+          to: resource["k8s.container.name"]
+          on_error: send
+        - type: container
+          id: container-parser
+          max_log_size: 102400
+      kubeletstats:
+        auth_type: serviceAccount
+        collection_interval: 20s
+        endpoint: ${env:OTEL_K8S_NODE_IP}:10250
+        metric_groups:
+        - node
+        - pod
+        - container
+        - volume
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 384
+        spike_limit_mib: 96
+      batch:
+        timeout: 5s
+        send_batch_size: 1024
+        send_batch_max_size: 2048
+    exporters:
+      otlp:
+        endpoint: '{{ include "telemetry-agent-standalone.gatewayServiceName" . }}:4317'
+        tls:
+          insecure: true
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 0s
+        sending_queue:
+          enabled: true
+          num_consumers: 4
+          queue_size: 1000
+          storage: file_storage
+    service:
+      extensions:
+      - health_check
+      pipelines:
+        logs:
+          receivers: []
+          processors:
+          - memory_limiter
+          - batch
+          exporters:
+          - otlp
+        metrics:
+          receivers:
+          - kubeletstats
+          processors:
+          - memory_limiter
+          - batch
+          exporters:
+          - otlp
+gateway:
+  nameOverride: telemetry-gateway
+  mode: deployment
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+  command:
+    name: otelcol-contrib
+  image:
+    repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
+    tag: 0.166.0
+    digest: sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    pullPolicy: IfNotPresent
+  rewriteDeprecatedComponentNames: true
+  service:
+    enabled: true
+    type: ClusterIP
+  serviceAccount:
+    create: true
+    automountServiceAccountToken: true
+  clusterRole:
+    create: true
+    rules:
+    - apiGroups:
+      - ''
+      resources:
+      - services
+      verbs:
+      - get
+      - list
+      - watch
+  ports:
+    otlp:
+      enabled: true
+    otlp-http:
+      enabled: true
+    jaeger-compact:
+      enabled: false
+    jaeger-thrift:
+      enabled: false
+    jaeger-grpc:
+      enabled: false
+    zipkin:
+      enabled: false
+    metrics:
+      enabled: false
+  presets:
+    kubernetesAttributes:
+      enabled: true
+      extractAllPodLabels: false
+      extractAllPodAnnotations: false
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    privileged: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+      - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  extraEnvs:
+  - name: TELEMETRY_EXPORTER_AUTHORIZATION
+    valueFrom:
+      secretKeyRef:
+        name: telemetry-clickstack-auth
+        key: api-key
+  alternateConfig:
+    extensions:
+      health_check:
+        endpoint: ${env:MY_POD_IP}:13133
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: ${env:MY_POD_IP}:4317
+          http:
+            endpoint: ${env:MY_POD_IP}:4318
+      prometheus:
+        config:
+          scrape_configs:
+          - job_name: kubernetes-pods
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+            - role: pod
+            relabel_configs:
+            - source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_scrape
+              - __meta_kubernetes_pod_label_prometheus_io_scrape
+              action: keep
+              regex: ^(true;.*|.*;true)$
+            - source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_path
+              action: replace
+              regex: (.+)
+              target_label: __metrics_path__
+            - source_labels:
+              - __address__
+              - __meta_kubernetes_pod_annotation_prometheus_io_port
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+              target_label: __address__
+            - source_labels:
+              - __meta_kubernetes_pod_annotation_prometheus_io_scheme
+              action: replace
+              regex: (https?)
+              target_label: __scheme__
+          - job_name: kubernetes-services
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+            - role: service
+            relabel_configs:
+            - source_labels:
+              - __meta_kubernetes_service_annotation_prometheus_io_scrape
+              - __meta_kubernetes_service_label_prometheus_io_scrape
+              action: keep
+              regex: ^(true;.*|.*;true)$
+            - source_labels:
+              - __meta_kubernetes_service_annotation_prometheus_io_path
+              action: replace
+              regex: (.+)
+              target_label: __metrics_path__
+            - source_labels:
+              - __address__
+              - __meta_kubernetes_service_annotation_prometheus_io_port
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+              target_label: __address__
+            - source_labels:
+              - __meta_kubernetes_service_annotation_prometheus_io_scheme
+              action: replace
+              regex: (https?)
+              target_label: __scheme__
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 768
+        spike_limit_mib: 128
+      k8sattributes:
+        auth_type: serviceAccount
+        extract:
+          metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.pod.uid
+          - k8s.node.name
+          - k8s.deployment.name
+          - k8s.statefulset.name
+          - k8s.daemonset.name
+          - k8s.job.name
+          - k8s.cronjob.name
+        pod_association:
+        - sources:
+          - from: resource_attribute
+            name: k8s.pod.uid
+        - sources:
+          - from: resource_attribute
+            name: k8s.pod.ip
+        - sources:
+          - from: connection
+      resource/platform:
+        attributes:
+        - key: k8s.cluster.name
+          value: '{{ .Values.global.clusterName }}'
+          action: upsert
+        - key: deployment.environment.name
+          value: '{{ .Values.global.environment }}'
+          action: upsert
+      resource/custom:
+        attributes: []
+      resource/log_count:
+        attributes:
+        - key: k8s.pod.uid
+          action: delete
+        - key: k8s.pod.name
+          action: delete
+        - key: k8s.container.id
+          action: delete
+        - key: container.id
+          action: delete
+        - key: service.instance.id
+          action: delete
+      transform/log_count:
+        error_mode: ignore
+        log_statements:
+        - keep_keys(resource.attributes, ["deployment.environment.name", "k8s.cluster.name"])
+      batch:
+        timeout: 5s
+        send_batch_size: 1024
+        send_batch_max_size: 2048
+    connectors:
+      count:
+        logs:
+          platform.log.record.count:
+            description: Count of log records grouped by severity number.
+            attributes:
+            - key: severity_number
+              default_value: 0
+      spanmetrics:
+        aggregation_cardinality_limit: 1000
+        exclude_dimensions:
+        - span.name
+        - collector.instance.id
+        metrics_flush_interval: 60s
+    exporters:
+      otlp:
+        endpoint: clickstack.example.invalid:4317
+        compression: gzip
+        headers:
+          authorization: ${env:TELEMETRY_EXPORTER_AUTHORIZATION}
+        tls:
+          insecure: false
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 0s
+        sending_queue:
+          enabled: true
+          num_consumers: 4
+          queue_size: 1000
+      otlphttp/victoria:
+        endpoint: https://victoria.example.invalid
+        traces_endpoint: https://victoria.example.invalid/v1/traces
+        metrics_endpoint: https://victoria.example.invalid/v1/metrics
+        logs_endpoint: https://victoria.example.invalid/v1/logs
+        compression: gzip
+        headers:
+          authorization: ${env:TELEMETRY_EXPORTER_AUTHORIZATION}
+        tls:
+          insecure: false
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 0s
+        sending_queue:
+          enabled: true
+          num_consumers: 4
+          queue_size: 1000
+      otlphttp/grafana:
+        endpoint: https://grafana.example.invalid
+        traces_endpoint: https://grafana.example.invalid/v1/traces
+        metrics_endpoint: https://grafana.example.invalid/v1/metrics
+        logs_endpoint: https://grafana.example.invalid/v1/logs
+        compression: gzip
+        headers:
+          authorization: ${env:TELEMETRY_EXPORTER_AUTHORIZATION}
+        tls:
+          insecure: false
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 0s
+        sending_queue:
+          enabled: true
+          num_consumers: 4
+          queue_size: 1000
+    service:
+      extensions:
+      - health_check
+      pipelines:
+        traces:
+          receivers:
+          - otlp
+          processors:
+          - memory_limiter
+          - k8sattributes
+          - resource/platform
+          - resource/custom
+          - batch
+          exporters:
+          - otlp
+          - spanmetrics
+        metrics:
+          receivers:
+          - otlp
+          - prometheus
+          - spanmetrics
+          processors:
+          - memory_limiter
+          - k8sattributes
+          - resource/platform
+          - resource/custom
+          - batch
+          exporters:
+          - otlp
+        metrics/log-count:
+          receivers:
+          - count
+          processors:
+          - memory_limiter
+          - resource/platform
+          - batch
+          exporters:
+          - otlp
+        logs:
+          receivers:
+          - otlp
+          processors:
+          - memory_limiter
+          - k8sattributes
+          - resource/platform
+          - resource/custom
+          - batch
+          exporters:
+          - otlp
+        logs/count:
+          receivers:
+          - otlp
+          processors:
+          - memory_limiter
+          - k8sattributes
+          - resource/log_count
+          - resource/platform
+          - resource/custom
+          - transform/log_count
+          - batch
+          exporters:
+          - count

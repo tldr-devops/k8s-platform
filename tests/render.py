@@ -71,20 +71,37 @@ def main():
         assert cluster['spec']['mode']=='deployment' and cluster['spec']['replicas']==1
         assert cluster['spec']['serviceAccount']=='shared-telemetry-agent-cluster'
         assert cluster['spec']['deploymentUpdateStrategy']['type']=='Recreate'
-        assert set(cluster['spec']['config']['receivers'])=={'k8s_cluster','k8sobjects'}
+        assert cluster['spec']['ports']==[
+            {'name':'otlp-grpc','port':4317},
+            {'name':'otlp-http','port':4318},
+        ]
+        assert set(cluster['spec']['config']['receivers'])=={'otlp','prometheus','k8s_cluster','k8sobjects'}
         assert 'filelog' not in node['spec']['config']['receivers']
         assert 'kubeletstats' not in node['spec']['config']['receivers']
+        assert 'hostmetrics' in node['spec']['config']['receivers']
         assert node['spec']['config']['service']['pipelines']['logs']['receivers']==['otlp']
-        assert node['spec']['config']['service']['pipelines']['metrics']['receivers']==['otlp']
+        assert node['spec']['config']['service']['pipelines']['metrics']['receivers']==['otlp','hostmetrics']
         assert node['spec']['config']['service']['pipelines']['traces']['receivers']==['otlp']
+        assert node['spec']['config']['service']['pipelines']['logs']['exporters']==['otlp/gateway']
+        assert cluster['spec']['config']['service']['pipelines']['traces']['exporters']==['otlp/clickstack','spanmetrics']
+        assert cluster['spec']['config']['service']['pipelines']['logs/count']['exporters']==['count']
+        assert 'transform/log_count' in cluster['spec']['config']['service']['pipelines']['logs/count']['processors']
+        assert cluster['spec']['config']['service']['pipelines']['metrics/log-count']['processors']==['memory_limiter','resource/log_count_platform','batch']
+        scrape_config=cluster['spec']['config']['receivers']['prometheus']['config']['scrape_configs']
+        assert {scrape['kubernetes_sd_configs'][0]['role'] for scrape in scrape_config}=={'pod','service'}
+        for scrape in scrape_config:
+            opt_in=next(rule for rule in scrape['relabel_configs'] if rule['action']=='keep')
+            assert 'prometheus_io_scrape' in opt_in['source_labels'][0]
+            assert 'prometheus_io_scrape' in opt_in['source_labels'][1]
         expected_agent_rules=[
-            {'apiGroups':[''], 'resources':['pods','namespaces','nodes'], 'verbs':['get','list','watch']},
+            {'apiGroups':[''], 'resources':['pods','namespaces'], 'verbs':['get','list','watch']},
             {'apiGroups':['apps'], 'resources':['replicasets','deployments','daemonsets','statefulsets'], 'verbs':['get','list','watch']},
             {'apiGroups':['batch'], 'resources':['jobs','cronjobs'], 'verbs':['get','list','watch']},
-            {'apiGroups':[''], 'resources':['nodes/stats','nodes/metrics'], 'verbs':['get']},
         ]
-        expected_cluster_rules=expected_agent_rules[:3]+[
-            {'apiGroups':[''], 'resources':['events','namespaces/status','nodes/spec','pods/status','replicationcontrollers','replicationcontrollers/status','resourcequotas','services','persistentvolumes','persistentvolumeclaims'], 'verbs':['get','list','watch']},
+        expected_cluster_rules=[
+            {'apiGroups':[''], 'resources':['pods','namespaces','nodes','services','events','namespaces/status','nodes/spec','pods/status','replicationcontrollers','replicationcontrollers/status','resourcequotas','persistentvolumes','persistentvolumeclaims'], 'verbs':['get','list','watch']},
+            {'apiGroups':['apps'], 'resources':['replicasets','deployments','daemonsets','statefulsets'], 'verbs':['get','list','watch']},
+            {'apiGroups':['batch'], 'resources':['jobs','cronjobs'], 'verbs':['get','list','watch']},
             {'apiGroups':['events.k8s.io'], 'resources':['events'], 'verbs':['get','list','watch']},
             {'apiGroups':['autoscaling'], 'resources':['horizontalpodautoscalers'], 'verbs':['get','list','watch']},
         ]
@@ -102,9 +119,116 @@ def main():
         assert has(native,'Cluster')[0]['spec']['storage']['storageClass']=='standard'
         assert next(d for d in has(native,'Certificate') if d['metadata']['name']=='example')['spec']['issuerRef']['name']=='example-issuer'
         assert has(native,'ExternalSecret')[0]['spec']['secretStoreRef']['name']=='example-store'
+        operator_example=render(
+            'telemetry-agent',
+            read(resolve_chart('telemetry-agent',CHART_PATHS)/'examples/collector.yaml'),
+            minor,
+            'operator-telemetry-example',
+        )
+        example_agent=next(d for d in has(operator_example,'OpenTelemetryCollector') if d['metadata']['name']=='operator-telemetry-example-agent')
+        example_agent_config=example_agent['spec']['config']
+        assert {'filelog','hostmetrics','kubeletstats'}<=set(example_agent_config['receivers'])
+        assert example_agent_config['service']['pipelines']['logs']['receivers']==['otlp','filelog']
+        assert example_agent_config['service']['pipelines']['metrics']['receivers']==['otlp','kubeletstats','hostmetrics']
+        assert example_agent_config['service']['pipelines']['traces']['exporters']==['otlp/gateway']
+        example_custom_attr=next(attr for attr in example_agent_config['processors']['resource/platform']['attributes'] if attr['key']=='platform.team')
+        assert example_custom_attr=={'key':'platform.team','value':'example','action':'upsert'}
+        for backend in ('victoria','grafana'):
+            backend_values=copy.deepcopy(read(resolve_chart('telemetry-agent',CHART_PATHS)/'examples/collector.yaml'))
+            backend_values['exporter'].update({
+                'backend':backend,
+                'endpoint':f'https://{backend}.example.invalid',
+                'signalEndpoints':{
+                    'traces':f'https://{backend}.example.invalid/v1/traces',
+                    'metrics':f'https://{backend}.example.invalid/v1/metrics',
+                    'logs':f'https://{backend}.example.invalid/v1/logs',
+                },
+                'authSecretRef':{'name':f'{backend}-auth','key':'authorization'},
+            })
+            backend_docs=render('telemetry-agent',backend_values,minor,'operator-telemetry-'+backend)
+            backend_cluster=next(d for d in has(backend_docs,'OpenTelemetryCollector') if d['metadata']['name']==f'operator-telemetry-{backend}-cluster')
+            backend_config=backend_cluster['spec']['config']
+            backend_exporter=f'otlphttp/{backend}'
+            assert backend_config['service']['pipelines']['traces']['exporters']==[backend_exporter,'spanmetrics']
+            assert backend_config['service']['pipelines']['metrics']['exporters']==[backend_exporter]
+            assert backend_config['service']['pipelines']['logs']['exporters']==[backend_exporter]
+            assert backend_config['exporters'][backend_exporter]['traces_endpoint']==f'https://{backend}.example.invalid/v1/traces'
+            auth=next(env for env in backend_cluster['spec']['env'] if env['name']=='TELEMETRY_EXPORTER_AUTHORIZATION')
+            assert auth['valueFrom']['secretKeyRef']=={'name':f'{backend}-auth','key':'authorization'}
         # Empty catalog must not create workloads. Library is linted, not rendered.
-        for chart in ['postgresql','kafka','rabbitmq','telemetry-agent']:
+        for chart in ['postgresql','kafka','rabbitmq','telemetry-agent','telemetry-agent-standalone']:
             assert render(chart,{},minor,'empty-'+chart)==[],f'{chart} creates default resources'
+        standalone_root=resolve_chart('telemetry-agent-standalone',CHART_PATHS)
+        clickstack_values=read(standalone_root/'examples/clickstack-values.yaml')
+        standalone=render('telemetry-agent-standalone',clickstack_values,minor,'standalone-telemetry-clickstack')
+        node_ds=next(d for d in has(standalone,'DaemonSet') if d['metadata']['name']=='standalone-telemetry-clickstack-telemetry-node-agent-agent')
+        gateway_deploy=next(d for d in has(standalone,'Deployment') if d['metadata']['name']=='standalone-telemetry-clickstack-telemetry-gateway')
+        gateway_svc=next(d for d in has(standalone,'Service') if d['metadata']['name']=='standalone-telemetry-clickstack-telemetry-gateway')
+        assert gateway_deploy['spec']['replicas']==1
+        assert gateway_svc['spec']['type']=='ClusterIP'
+        assert {(port['name'],port['port']) for port in gateway_svc['spec']['ports']}=={('otlp',4317),('otlp-http',4318)}
+        node_pod=node_ds['spec']['template']['spec']
+        node_container=node_pod['containers'][0]
+        assert node_container['image'].endswith('@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f')
+        assert node_pod['nodeSelector']=={'kubernetes.io/os':'linux'}
+        assert node_pod['tolerations']==[{'operator':'Exists'}]
+        assert node_pod.get('hostNetwork',False) is False and node_pod.get('hostPID',False) is False
+        assert node_container['securityContext']['privileged'] is False
+        assert node_container['securityContext']['readOnlyRootFilesystem'] is True
+        assert not node_container['securityContext'].get('capabilities',{}).get('add')
+        host_paths={volume['name']:volume['hostPath']['path'] for volume in node_pod['volumes'] if 'hostPath' in volume}
+        assert host_paths['varlogpods']=='/var/log/pods'
+        assert host_paths['host-proc']=='/proc' and host_paths['host-sys']=='/sys'
+        assert host_paths['varlibotelcol']=='/var/lib/otelcol'
+        mounts={mount['name']:mount for mount in node_container['volumeMounts']}
+        assert mounts['varlogpods']['readOnly'] is True
+        assert mounts['varlibdockercontainers']['readOnly'] is True
+        assert mounts['host-proc']['readOnly'] is True and mounts['host-sys']['readOnly'] is True
+        assert mounts['varlibotelcol'].get('readOnly',False) is False
+        gateway_pod=gateway_deploy['spec']['template']['spec']
+        gateway_container=gateway_pod['containers'][0]
+        assert gateway_container['image'].endswith('@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f')
+        assert gateway_pod.get('hostNetwork',False) is False and gateway_pod.get('hostPID',False) is False
+        assert gateway_container['securityContext']['runAsNonRoot'] is True
+        assert gateway_container['securityContext']['privileged'] is False
+        configs=[yaml.safe_load(configmap['data']['relay']) for configmap in has(standalone,'ConfigMap') if 'relay' in configmap.get('data',{})]
+        node_config=next(config for config in configs if 'file_log' in config.get('receivers',{}))
+        gateway_config=next(config for config in configs if 'prometheus' in config.get('receivers',{}))
+        assert {'host_metrics','kubelet_stats','file_log'}<=set(node_config['receivers'])
+        assert node_config['exporters']['otlp_grpc']['endpoint']=='standalone-telemetry-clickstack-telemetry-gateway:4317'
+        assert gateway_config['receivers']['otlp']['protocols'].keys()=={'grpc','http'}
+        assert gateway_config['service']['pipelines']['traces']['exporters']==['otlp_grpc','spanmetrics']
+        assert gateway_config['service']['pipelines']['metrics']['receivers']==['otlp','prometheus','spanmetrics']
+        assert gateway_config['service']['pipelines']['logs']['exporters']==['otlp_grpc']
+        assert gateway_config['service']['pipelines']['logs/count']['exporters']==['count']
+        assert 'resource/custom' not in gateway_config['service']['pipelines']['metrics/log-count']['processors']
+        assert gateway_config['service']['pipelines']['metrics/log-count']['processors']==['memory_limiter','resource/platform','batch']
+        assert gateway_config['processors']['resource/platform']['attributes']==[
+            {'key':'k8s.cluster.name','value':'example-cluster','action':'upsert'},
+            {'key':'deployment.environment.name','value':'development','action':'upsert'},
+        ]
+        assert gateway_config['processors']['resource/custom']['attributes']==[
+            {'key':'platform.team','value':'example','action':'upsert'},
+        ]
+        assert gateway_config['connectors']['spanmetrics']['aggregation_cardinality_limit']==1000
+        assert gateway_config['connectors']['spanmetrics']['exclude_dimensions']==['span.name','collector.instance.id']
+        log_metric_statement=gateway_config['processors']['transform/log_count']['log_statements'][0]
+        assert log_metric_statement.startswith('keep_keys(resource.attributes, [')
+        assert 'k8s.pod.uid' not in log_metric_statement
+        pod_scrape,service_scrape=gateway_config['receivers']['prometheus']['config']['scrape_configs']
+        assert [pod_scrape['kubernetes_sd_configs'][0]['role'],service_scrape['kubernetes_sd_configs'][0]['role']]==['pod','service']
+        assert any('prometheus_io_scrape' in label for label in pod_scrape['relabel_configs'][0]['source_labels'])
+        assert any('prometheus_io_scrape' in label for label in service_scrape['relabel_configs'][0]['source_labels'])
+        auth_env=next(env for env in gateway_deploy['spec']['template']['spec']['containers'][0]['env'] if env['name']=='TELEMETRY_EXPORTER_AUTHORIZATION')
+        assert auth_env['valueFrom']['secretKeyRef']=={'name':'clickstack-auth','key':'api-key'}
+        assert 'clickstack-auth' not in str(gateway_config) and 'api-key' not in str(gateway_config)
+        for backend in ('victoria','grafana'):
+            values=read(standalone_root/f'examples/{backend}-values.yaml')
+            docs=render('telemetry-agent-standalone',values,minor,'standalone-telemetry-'+backend)
+            output=next(yaml.safe_load(d['data']['relay']) for d in has(docs,'ConfigMap') if 'prometheus' in yaml.safe_load(d['data']['relay']).get('receivers',{}))
+            assert output['service']['pipelines']['traces']['exporters']==[f'otlp_http/{backend}','spanmetrics']
+            secret=next(env['valueFrom']['secretKeyRef'] for env in next(d for d in has(docs,'Deployment') if d['metadata']['name']==f'standalone-telemetry-{backend}-telemetry-gateway')['spec']['template']['spec']['containers'][0]['env'] if env['name']=='TELEMETRY_EXPORTER_AUTHORIZATION')
+            assert secret['name']==f'{backend}-auth'
         try:
             render('observability',{'features':{'clickstack':{'enabled':True}}},minor,'clickstack-missing-secrets')
         except RuntimeError as error:
