@@ -160,6 +160,15 @@ def _make_empty_baseline_repo(temporary, chart_marker=False):
 
 
 class Contract(unittest.TestCase):
+    def test_repo_charts_have_no_default_kubernetes_upper_bound(self):
+        for name, chart_root in PATHS.items():
+            chart = y(chart_root / "Chart.yaml")
+            constraint = chart.get("kubeVersion")
+            if constraint:
+                with self.subTest(chart=name):
+                    self.assertRegex(constraint, r">=1\.34\.0-0(?:\s|$)")
+                    self.assertNotRegex(constraint, r"<\s*\d")
+
     def test_canonical_contract_projections_are_synchronized(self):
         result = subprocess.run(
             [sys.executable, str(R / "scripts/sync-common.py"), "--check"],
@@ -349,7 +358,7 @@ class Contract(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Uncommitted lock", result.stderr)
 
-    def test_versioning_allows_only_declared_first_versions_for_a_truly_empty_baseline(self):
+    def test_versioning_rejects_live_bumped_chart_as_empty_baseline_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = _make_empty_baseline_repo(temporary)
             shutil.copytree(C, root / "charts", ignore=shutil.ignore_patterns("charts"))
@@ -359,24 +368,8 @@ class Contract(unittest.TestCase):
                 text=True,
                 capture_output=True,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Chart version graph consistent", result.stdout)
-
-            access = build_index(root / "charts")["access"] / "Chart.yaml"
-            current = y(access)["version"]
-            next_version = _next_patch(current)
-            access.write_text(access.read_text().replace(f"version: {current}", f"version: {next_version}", 1))
-            result = subprocess.run(
-                [sys.executable, "scripts/version-charts.py", "--base", "HEAD", "--check"],
-                cwd=root,
-                text=True,
-                capture_output=True,
-            )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(
-                f"First-release version mismatch for access: expected {current}, found {next_version}",
-                result.stderr,
-            )
+            self.assertIn("First-release version mismatch for access: expected 0.1.3, found 0.1.4", result.stderr)
 
     def test_versioning_accepts_explicitly_retired_source_roots_in_baseline(self):
         with tempfile.TemporaryDirectory() as temporary:

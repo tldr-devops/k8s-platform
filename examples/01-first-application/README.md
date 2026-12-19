@@ -31,7 +31,7 @@ cluster and does not create Ingress, Gateway, or external access.
 ## Optional disposable HTTP smoke
 
 `make test-e2e` delegates to `tests/e2e-kind.sh`. It requires the already
-available `kind`, `kubectl`, and `helm` versions pinned in `ci/versions.env`,
+available `kind`, `kubectl`, and `helm` versions pinned in `ci/versions.conf`,
 Python 3, an explicitly selected operator-approved rootless kind provider, and
 `HTTP_TEST_IMAGE` set to a caller-approved `registry/path@sha256:<64 lowercase
 hex>` reference. The image must be publicly pullable without private credentials,

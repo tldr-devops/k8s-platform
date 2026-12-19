@@ -18,7 +18,7 @@ Index baseline: 178 tracked files (including IMPLEMENTATION_PLAN.md), excluding 
 | kustomize | absent | — | not installed |
 | make | present | — | targets: validate, build, lock, render, refresh |
 
-Comparison against repository-pinned versions: no separate host-tool pin file located; CI versions live in `ci/versions.env`.
+Comparison against repository-pinned versions: no separate host-tool pin file located; CI versions live in `ci/versions.conf`.
 
 ## Charts (24 roots)
 

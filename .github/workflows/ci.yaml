@@ -411,6 +411,38 @@ jobs:
           fi
           rm -f -- "$KUBECONFIG" "$CI_CLUSTER_OWNER_MARKER"
 
+  kubernetes-compatibility:
+    needs: [scope]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.scope.outputs.full == 'true' || needs.scope.outputs.chart_targets != '[]' || needs.scope.outputs.infrastructure == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm
+      - name: Prepare locked chart dependencies for the full render corpus
+        run: make build
+      - name: Discover latest four stable Kubernetes releases from upstream
+        id: releases
+        run: |
+          releases=$(python3 scripts/discover-kubernetes-releases.py)
+          printf 'matrix=%s\n' "$releases" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$releases"
+          echo "::notice::Compatibility is render-only. Exact latest-patch kind node image digests are not pinned; runtime validation is intentionally not attempted and does not fall back to older images."
+      - name: Render compatibility corpus for discovered releases
+        env:
+          RELEASES: ${{ steps.releases.outputs.matrix }}
+        run: python3 scripts/run-kubernetes-compatibility.py --output-root "$RUNNER_TEMP/kubernetes-compatibility"
+
   brokers:
     needs: [scope, chart-checks, infrastructure-checks]
     if: >-

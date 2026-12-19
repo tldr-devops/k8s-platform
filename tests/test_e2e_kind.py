@@ -82,7 +82,7 @@ class E2EKindPreflight(unittest.TestCase):
         self.assertIn("supports only Podman", result.stderr)
         self.assertNotIn("creating disposable kind cluster", result.stdout)
 
-    def run_with_mocked_runtime(self, rootless, cgroup_version="v2", remote=False, caller_uid="1000"):
+    def run_with_mocked_runtime(self, rootless, cgroup_version="v2", remote=False, caller_uid="1000", arguments=()):
         with tempfile.TemporaryDirectory() as temporary:
             podman_log = pathlib.Path(temporary) / "podman-calls.log"
             kind_log = pathlib.Path(temporary) / "kind-calls.log"
@@ -135,7 +135,7 @@ class E2EKindPreflight(unittest.TestCase):
 }""",
             })
             result = subprocess.run(
-                ["bash", str(SCRIPT)],
+                ["bash", str(SCRIPT), *arguments],
                 cwd=ROOT,
                 env=env,
                 text=True,
@@ -174,6 +174,19 @@ class E2EKindPreflight(unittest.TestCase):
         self.assertEqual(podman_calls, ["info --format json"])
         self.assertTrue(any(call.startswith("create cluster ") for call in kind_calls))
         self.assertEqual(result.returncode, 99)  # The kind mock intentionally refuses to create a cluster.
+
+    def test_preflight_only_never_lists_or_creates_a_cluster(self):
+        result, podman_calls, kind_calls = self.run_with_mocked_runtime(True, arguments=("--preflight-only",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no cluster was contacted", result.stdout)
+        self.assertEqual(podman_calls, ["info --format json"])
+        self.assertEqual(kind_calls, ["version"])
+
+    def test_existing_cluster_mode_requires_run_owned_target_before_cluster_access(self):
+        result, _, kind_calls = self.run_with_mocked_runtime(True, arguments=("--existing-run-owned-cluster",))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires the run-owned kubeconfig", result.stderr)
+        self.assertEqual(kind_calls, ["version"])
 
     def test_runtime_image_id_mismatch_fails_offline(self):
         result = self.check_runtime_image_id("containerd://registry.example.invalid/team/http@" + RUNTIME_DIGEST, "sha256:" + ("c" * 64))

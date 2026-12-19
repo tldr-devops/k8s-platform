@@ -599,7 +599,7 @@ class FoundationRender(unittest.TestCase):
 
         chart = yaml.safe_load((ROOT / "charts/instances/postgresql/v18/Chart.yaml").read_text())
         defaults = yaml.safe_load((ROOT / "charts/instances/postgresql/v18/values.yaml").read_text())
-        self.assertEqual((chart["version"], chart["appVersion"]), ("18.0.1", "18.7"))
+        self.assertEqual((chart["version"], chart["appVersion"]), ("18.0.2", "18.7"))
         self.assertEqual(defaults["defaults"]["postgresql"]["image"],
                          "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie")
         self.assertEqual(defaults["defaults"]["postgresql"]["storage"], "20Gi")

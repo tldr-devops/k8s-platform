@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../ci/versions.env
-source "$root/ci/versions.env"
+# shellcheck source=../ci/versions.conf
+source "$root/ci/versions.conf"
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || {
   echo 'This CI installer supports Linux amd64. Install tools natively elsewhere.' >&2
   exit 1

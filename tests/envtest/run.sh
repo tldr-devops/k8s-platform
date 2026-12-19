@@ -9,6 +9,10 @@ CHART_ROOT="${ROOT}"
 RENDER_DIR="${ROOT}/build/render/1.36"
 KNOWN_EMPTY=""
 KNOWN_UNVALIDATED=""
+SERVER_KUBECONFIG=""
+SERVER_CONTEXT=""
+EXPECTED_SERVER_VERSION=""
+SERVER_KUBECTL=""
 NATIVE=false
 
 while [[ "$#" -gt 0 ]]; do
@@ -37,6 +41,26 @@ while [[ "$#" -gt 0 ]]; do
       KNOWN_UNVALIDATED="$2"
       shift 2
       ;;
+    --server-kubeconfig)
+      [[ "$#" -ge 2 ]] || { printf '[envtest] failed reason=MissingValue field=server-kubeconfig\n' >&2; exit 2; }
+      SERVER_KUBECONFIG="$2"
+      shift 2
+      ;;
+    --server-context)
+      [[ "$#" -ge 2 ]] || { printf '[envtest] failed reason=MissingValue field=server-context\n' >&2; exit 2; }
+      SERVER_CONTEXT="$2"
+      shift 2
+      ;;
+    --expected-server-version)
+      [[ "$#" -ge 2 ]] || { printf '[envtest] failed reason=MissingValue field=expected-server-version\n' >&2; exit 2; }
+      EXPECTED_SERVER_VERSION="$2"
+      shift 2
+      ;;
+    --server-kubectl)
+      [[ "$#" -ge 2 ]] || { printf '[envtest] failed reason=MissingValue field=server-kubectl\n' >&2; exit 2; }
+      SERVER_KUBECTL="$2"
+      shift 2
+      ;;
     *)
       printf '[envtest] failed reason=InvalidArguments field=run.sh\n' >&2
       exit 2
@@ -52,7 +76,7 @@ if [[ -z "${KNOWN_UNVALIDATED}" ]]; then
 fi
 
 if [[ ! -d "${CHART_ROOT}/charts" || ! -d "${RENDER_DIR}" || ! -f "${KNOWN_UNVALIDATED}" || ! -f "${KNOWN_EMPTY}" ]]; then
-  printf '[envtest] failed reason=MissingInput field=chart-or-1.36-render-corpus\n' >&2
+  printf '[envtest] failed reason=MissingInput field=chart-or-render-corpus\n' >&2
   exit 2
 fi
 for path in go.mod go.sum main.go main_test.go assets.lock.json download_assets.py; do
@@ -61,6 +85,13 @@ for path in go.mod go.sum main.go main_test.go assets.lock.json download_assets.
     exit 2
   fi
 done
+
+if [[ -n "${SERVER_KUBECONFIG}" || -n "${SERVER_CONTEXT}" || -n "${EXPECTED_SERVER_VERSION}" || -n "${SERVER_KUBECTL}" ]]; then
+  if [[ "${NATIVE}" != true || -z "${SERVER_KUBECONFIG}" || -z "${SERVER_CONTEXT}" || -z "${EXPECTED_SERVER_VERSION}" ]]; then
+    printf '[envtest] failed reason=KindApiModeRequiresNativeAndExplicitTarget field=server-options\n' >&2
+    exit 2
+  fi
+fi
 
 if [[ "${NATIVE}" == true ]]; then
   if ! command -v go >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
@@ -101,6 +132,25 @@ if [[ "${NATIVE}" == true ]]; then
     "${go_env[@]}" go test -mod=readonly ./...
     "${go_env[@]}" go build -mod=readonly -trimpath -o "${scratch}/envtest-runner" .
   )
+  if [[ -n "${SERVER_KUBECONFIG}" ]]; then
+    if [[ -n "${SERVER_KUBECTL}" ]]; then
+      kubectl_path="${SERVER_KUBECTL}"
+      if [[ ! -f "${kubectl_path}" || -L "${kubectl_path}" || ! -x "${kubectl_path}" ]]; then
+        printf '[envtest] failed reason=ProvidedKubectlUnavailable field=kind-api\n' >&2
+        exit 2
+      fi
+    else
+      env -i "PATH=${PATH}" "HOME=${scratch}/home" "TMPDIR=${scratch}" \
+        PYTHONDONTWRITEBYTECODE=1 python3 "${HARNESS_DIR}/download_assets.py" "${scratch}/assets"
+      kubectl_path="${scratch}/assets/envtest/kubectl"
+    fi
+    env -i "PATH=${PATH}" "HOME=${scratch}/home" "TMPDIR=${scratch}" \
+      "${scratch}/envtest-runner" --chart-root "${CHART_ROOT}" --render-dir "${RENDER_DIR}" \
+      --known-empty "${KNOWN_EMPTY}" --known-unvalidated "${KNOWN_UNVALIDATED}" \
+      --server-kubeconfig "${SERVER_KUBECONFIG}" --server-context "${SERVER_CONTEXT}" \
+      --kubectl "${kubectl_path}" --expected-server-version "${EXPECTED_SERVER_VERSION}"
+    exit 0
+  fi
   env -i "PATH=${PATH}" "HOME=${scratch}/home" "TMPDIR=${scratch}" \
     PYTHONDONTWRITEBYTECODE=1 python3 "${HARNESS_DIR}/download_assets.py" "${scratch}/assets"
   env -i "PATH=${PATH}" "HOME=${scratch}/home" "TMPDIR=${scratch}" \

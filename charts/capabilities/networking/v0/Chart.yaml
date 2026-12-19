@@ -4,11 +4,11 @@ description: Gateway API routing, route and internal-DNS templates plus the Envo
   Gateway controller; Cilium CNI and ExternalDNS are installed as named platform-apps
   catalog pins
 type: application
-version: 0.2.1
-kubeVersion: '>=1.34.0-0 <1.37.0-0'
+version: 0.2.2
+kubeVersion: '>=1.34.0-0'
 dependencies:
 - name: helpers
-  version: 0.1.1
+  version: 0.1.2
   repository: file://../../../libraries/helpers/v0
 - name: gateway-helm
   version: 1.10.0

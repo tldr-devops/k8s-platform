@@ -1,0 +1,63 @@
+name: Rolling Kubernetes kind API compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      http_image:
+        description: Caller-approved fully qualified registry/path@sha256:<64 lowercase hex> image for the separate first-HTTP smoke; omit to record NOT RUN
+        required: false
+        type: string
+  schedule:
+    - cron: '41 5 * * 2'
+permissions:
+  contents: read
+jobs:
+  rolling-kind-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 359
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: tests/envtest/go.sum
+      - name: Install locked chart test requirements
+        run: pip install -r requirements.txt
+      - name: Install repository-pinned Helm, kind, and kubectl
+        run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - name: Prepare locked chart dependencies
+        run: make build
+      - name: Discover the latest four stable Kubernetes releases
+        id: releases
+        run: |
+          releases="$(python3 scripts/discover-kubernetes-releases.py)"
+          printf 'json=%s\n' "$releases" >> "$GITHUB_OUTPUT"
+      - name: Run rolling real-API compatibility lane
+        env:
+          RELEASES: ${{ steps.releases.outputs.json }}
+          HTTP_TEST_IMAGE: ${{ inputs.http_image }}
+        run: >-
+          python3 scripts/run-kind-api-compatibility.py
+          --report "$RUNNER_TEMP/kind-api-report.json"
+          --render-root "$RUNNER_TEMP/kind-api-render"
+          --http-smoke-report "$RUNNER_TEMP/kind-http-smoke-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rolling-kind-api-report
+          path: ${{ runner.temp }}/kind-api-report.json
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rolling-kind-http-smoke-report
+          path: ${{ runner.temp }}/kind-http-smoke-report.json
+          if-no-files-found: warn
+          retention-days: 7

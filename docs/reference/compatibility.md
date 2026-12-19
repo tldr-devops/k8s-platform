@@ -27,12 +27,14 @@ Chart roots are discovered directly; `Chart.yaml` is the package metadata source
 | Package | Path | Chart version | kubeVersion | Notes |
 |---|---|---|---|---|
 | `platform-apps` | `charts/compositions/platform-apps/0/1` | `0.1.3` | not declared | Composition; renders Argo CD / Flux resources only |
-| `delivery` | `charts/capabilities/delivery/v3` | `3.0.3` | `>=1.34.0-0 <1.37.0-0` | Argo CD identity ConfigMaps, Cilium policies; no controllers |
-| `telemetry-agent` | `charts/agents/telemetry-agent/v0` | `0.1.4` | `>=1.34.0-0 <1.37.0-0` | OTel Operator collector agents |
+| `delivery` | `charts/capabilities/delivery/v3` | `3.0.4` | `>=1.34.0-0` | Argo CD identity ConfigMaps, Cilium policies; no controllers |
+| `telemetry-agent` | `charts/agents/telemetry-agent/v0` | `0.1.5` | `>=1.34.0-0` | OTel Operator collector agents |
 | `telemetry-agent-standalone` | `charts/agents/telemetry-agent-standalone/v0` | `0.1.1` | not declared | OTel Collector node DaemonSet + gateway; deps pinned `0.184.3` |
 | `gateway-crds` | `charts/crds/gateway-crds/v1` | see `Chart.yaml` | not declared | Pinned Gateway API / Envoy CRDs |
 
-Charts declare independent `kubeVersion` ranges; there is no single platform-wide Kubernetes version. The examples in this repository target the cluster matrix validated by CI (render-only); no live cluster matrix is claimed.
+Charts retain their declared minimum Kubernetes versions, but repo-owned charts do not declare a default maximum: a metadata ceiling prematurely blocks installation on newer Kubernetes releases and is not evidence of incompatibility. Rendering against the rolling release lane is compatibility evidence only; it does not qualify every chart or prove runtime support. Charts with a concrete API incompatibility should use a focused template/schema guard and regression test rather than a blanket upper bound. There is no single platform-wide Kubernetes version and no live cluster matrix is claimed.
+
+CI keeps the fixed runtime release matrix in `ci/matrix.json` separate from rolling compatibility. The `kubernetes-compatibility` lane discovers the four latest stable minor releases and latest patches from the official [Kubernetes releases page](https://kubernetes.io/releases/) and renders the corpus for each. The scheduled/manual `kubernetes-rolling-api.yaml` lane also discovers those releases, then uses exact or latest repository-pinned kind node images from the same minor only. It reuses fixed matrix digests where possible and records actual API `gitVersion` from each disposable kind server; for example, target 1.37.4 can run on the currently pinned same-minor kind image 1.37.0 and must report that actual version. The current verified image set has no 1.38 image, so 1.38 is explicitly **NOT RUN** rather than tested against another minor. New rolling pins are accepted only from official kind release metadata; see `ci/kind-compatibility-images.json`. The lane uses the verified envtest `kubectl` 1.36.0 asset and enforces the official [one-minor client/server skew policy](https://kubernetes.io/releases/version-skew-policy/); advance the pinned kubectl asset before adding an image two minors away. A manual dispatch may also provide a caller-approved workload digest; only after API checks, the existing HTTP harness runs in each available run-owned cluster via its rootless Podman boundary. Empty or scheduled HTTP input produces a separate **NOT RUN** smoke report; runtime `imageID` is observed but not compared to the requested digest. The sequential workflow's 359-minute cap budgets four worst-case targets (78m40s each), 30 minutes for setup/assets, and 4 minutes for report/cleanup. This status lane does not change fixed release eligibility or imply a passed run.
 
 ## Provider matrix
 
@@ -86,6 +88,7 @@ Controllers, CRDs, and stateful instances must run in separate release lifecycle
 | Offline Helm render / chart metadata | `make validate` | Executed | 147 total, 145 passed, 2 DNS skipped (coordinator run; not rerun in this session) |
 | Chart lock consistency | `scripts/version-charts.py`, `check-locks.sh` | Partial | Version graph consistent; 7 staged lock diffs vs HEAD expected (dirty-tree gate), remote lock resolution not performed |
 | Chart discovery | `chart_paths.py --list` | Executed | 24 chart roots enumerated |
+| Rolling kind API compatibility | `kubernetes-rolling-api.yaml` | **Available; not run in this workspace** | Scheduled/manual disposable API-server lane; target/image/actual server versions are reported separately, unavailable same-minor images are NOT RUN, and the HTTP workload smoke remains separate |
 | Common values projection | `sync-common.py --check` | Executed | Exit 0 |
 | Gateway API / Envoy CRD pins | `update-gateway-crds.py --check` | Executed | Pinned CRDs verified |
 | Platform-release reconciliation | `platform-release.py --check`, `test_platform_release.py` | Executed | 12 passed |

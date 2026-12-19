@@ -262,7 +262,7 @@ class PlatformReleaseTests(unittest.TestCase):
             'newValue': '0.121.0',
         }
         with self.assertRaisesRegex(ValueError, 'one Renovate pin update'):
-            renovate_release.make_plan([pin, {**pin, 'packageFile': 'ci/versions.env'}])
+            renovate_release.make_plan([pin, {**pin, 'packageFile': 'ci/versions.conf'}])
         with self.assertRaisesRegex(ValueError, 'does not match'):
             renovate_release.make_plan([pin])
         plan = renovate_release.make_plan([{**pin, 'newValue': '0.120.1'}])

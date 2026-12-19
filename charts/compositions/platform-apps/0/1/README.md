@@ -271,7 +271,7 @@ this composition's defaults.
 
 The disabled Harbor source recipe retains chart version `1.19.4`; its upstream
 metadata records app version `2.15.4` and Kubernetes range
-`>=1.34.0-0 <1.37.0-0`. These compatibility declarations are not checked
+`>=1.34.0-0`. These minimum-version declarations are not checked
 against a live cluster and do not establish artifact identity.
 
 These are source-and-values mappings, not parity replacements for their

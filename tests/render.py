@@ -21,12 +21,14 @@ def render(chart, values, minor, label, crds=False, api_versions=(), release_nam
     with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as f:
         yaml.safe_dump(values,f,sort_keys=False); f.flush()
         selected_chart=pathlib.Path(chart_path) if chart_path else resolve_chart(chart,CHART_PATHS)
-        cmd=['helm','template',release_name or label[:53].rstrip('-.'),str(selected_chart),'--namespace','catalog-test','--kube-version',minor+'.0','-f',f.name]
+        kube_version=minor if re.fullmatch(r'\d+\.\d+\.\d+',minor) else minor+'.0'
+        cmd=['helm','template',release_name or label[:53].rstrip('-.'),str(selected_chart),'--namespace','catalog-test','--kube-version',kube_version,'-f',f.name]
         if crds:cmd.append('--include-crds')
         for api_version in api_versions:cmd.extend(['--api-versions',api_version])
         result=subprocess.run(cmd,text=True,capture_output=True,cwd=R)
     if result.returncode: raise RuntimeError(f'{chart} / {minor} / {label}:\n{result.stderr}')
-    p=OUT/minor/f'{label}.yaml';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(result.stdout)
+    output_minor='.'.join(minor.split('.')[:2])
+    p=OUT/output_minor/f'{label}.yaml';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(result.stdout)
     docs=[d for d in yaml.safe_load_all(result.stdout) if d]
     for d in docs:
         if not isinstance(d,dict) or not {'apiVersion','kind'}<=d.keys():raise ValueError(f'Invalid rendered object: {p}')
@@ -45,9 +47,10 @@ def bundle_release_name(label, chart):
     return candidate
 
 def clear_minor_output(minor, output_root=None):
-    if not re.fullmatch(r'\d+\.\d+',minor):raise ValueError(f'Invalid Kubernetes minor: {minor!r}')
+    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?',minor):raise ValueError(f'Invalid Kubernetes version: {minor!r}')
+    output_minor='.'.join(minor.split('.')[:2])
     output_root=pathlib.Path(output_root or OUT)
-    target=output_root/minor
+    target=output_root/output_minor
     if target.is_symlink() or (target.exists() and target.resolve().parent!=output_root.resolve()):
         raise ValueError(f'Render output directory escapes configured root: {minor!r}')
     if target.exists():
@@ -341,7 +344,7 @@ def main():
         assert has(native,'Cluster')[0]['spec']['storage']['storageClass']=='standard'
         assert next(d for d in has(native,'Certificate') if d['metadata']['name']=='example')['spec']['issuerRef']['name']=='example-issuer'
         assert has(native,'ExternalSecret')[0]['spec']['secretStoreRef']['name']=='example-store'
-        if minor == '1.36':
+        if '.'.join(minor.split('.')[:2]) == '1.36':
             render_first_http_corpus(minor)
             # Render the secure-baseline Applications and their real guardrail
             # payloads. Application CRDs are explicitly unvalidated if absent.

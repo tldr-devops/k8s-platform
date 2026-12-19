@@ -1,6 +1,6 @@
 dependencies:
 - name: helpers
   repository: file://../../../libraries/helpers/v0
-  version: 0.1.1
-digest: sha256:708e84f9afcce7ca84748e8cbcb65f0c951c751e6785bf4c020cd548a8818423
-generated: "2026-12-15T22:08:19.521712663Z"
+  version: 0.1.2
+digest: sha256:4676ccf08e2b364eeb0c93d971872186bf9b7fe67aec6209f0ea6ffe14a1cf77
+generated: "2026-12-19T19:33:15.627587439Z"

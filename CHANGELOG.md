@@ -77,3 +77,7 @@
 ## platform-apps 0.1.3
 
 - Add disabled local git-helm catalog recipes for security, tenants, access, delivery, postgresql and networking; add global namespaceDefaults and unitDefaults
+
+## platform-apps 0.1.4
+
+- Update the Harbor compatibility note to reflect its current upstream minimum Kubernetes version; this documentation-only source change does not establish live compatibility or artifact publication.

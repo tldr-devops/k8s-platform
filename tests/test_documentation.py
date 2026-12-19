@@ -8,11 +8,33 @@ import unittest
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+HELM_KUBE_VERSION = "1.35.0"
 sys.path.insert(0, str(ROOT / "scripts"))
 from chart_paths import build_index
 
 
+def helm_template(command, **kwargs):
+    """Run documentation renders against the repository's supported Kube matrix."""
+    return subprocess.run(helm_template_command(command), **kwargs)
+
+
+def helm_template_command(command):
+    command = list(command)
+    if "--kube-version" not in command:
+        command.extend(("--kube-version", HELM_KUBE_VERSION))
+    return command
+
+
 class DocumentationContracts(unittest.TestCase):
+    def test_helm_template_helper_pins_default_and_preserves_intentional_version(self):
+        default = ["helm", "template", "example", "chart"]
+        self.assertEqual(
+            helm_template_command(default),
+            [*default, "--kube-version", HELM_KUBE_VERSION],
+        )
+        intentional = [*default, "--kube-version", "1.36.0"]
+        self.assertEqual(helm_template_command(intentional), intentional)
+
     def test_portable_public_base_keeps_environment_bindings_in_overlays(self):
         example = ROOT / "examples/02-portable-application"
         base = yaml.safe_load((example / "base-values.yaml").read_text())
@@ -69,13 +91,13 @@ class DocumentationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             values_file = pathlib.Path(output) / "app.yaml"
             values_file.write_text(yaml.safe_dump(app_values), encoding="utf-8")
-            app_result = subprocess.run(
+            app_result = helm_template(
                 ["helm", "template", "worker", str(index["applications"]), "-f", str(values_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
             managed = {}
             for broker, (chart, instance, namespace, *_rest) in fixtures.items():
-                result = subprocess.run(
+                result = helm_template(
                     ["helm", "template", f"{broker}-instances", str(index[broker]),
                      "--namespace", "platform-ci", "-f", str(ROOT / f"tests/fixtures/{broker}.yaml")],
                     cwd=ROOT, text=True, capture_output=True,
@@ -118,13 +140,13 @@ class DocumentationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             app_file = pathlib.Path(output) / "app.yaml"
             app_file.write_text(yaml.safe_dump(app_values), encoding="utf-8")
-            app_result = subprocess.run(
+            app_result = helm_template(
                 ["helm", "template", "worker", str(index["applications"]), "--values", str(app_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
             bucket_file = pathlib.Path(output) / "buckets.yaml"
             bucket_file.write_text(yaml.safe_dump(object_storage_values), encoding="utf-8")
-            bucket_result = subprocess.run(
+            bucket_result = helm_template(
                 ["helm", "template", "object-storage", str(index["object-storage"]), "--values", str(bucket_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
@@ -169,13 +191,13 @@ class DocumentationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             app_file = pathlib.Path(output) / "app.yaml"
             app_file.write_text(yaml.safe_dump(app_values), encoding="utf-8")
-            app_result = subprocess.run(
+            app_result = helm_template(
                 ["helm", "template", "worker", str(index["applications"]), "--values", str(app_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
             storage_file = pathlib.Path(output) / "storage.yaml"
             storage_file.write_text(yaml.safe_dump(storage_values), encoding="utf-8")
-            storage_result = subprocess.run(
+            storage_result = helm_template(
                 ["helm", "template", "storage", str(index["storage"]), "--values", str(storage_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
@@ -213,7 +235,7 @@ class DocumentationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             app_file = pathlib.Path(output) / "app.yaml"
             app_file.write_text(yaml.safe_dump(app_values))
-            rendered_app = subprocess.run(
+            rendered_app = helm_template(
                 ["helm", "template", "release", str(applications), "--namespace", "workloads", "-f", str(app_file)],
                 check=True, capture_output=True, text=True,
             ).stdout
@@ -229,7 +251,7 @@ class DocumentationContracts(unittest.TestCase):
             }
             scaling_file = pathlib.Path(output) / "scaling.yaml"
             scaling_file.write_text(yaml.safe_dump(scaling_values))
-            rendered_scaling = subprocess.run(
+            rendered_scaling = helm_template(
                 ["helm", "template", "autoscale", str(autoscaling), "--namespace", "workloads", "-f", str(scaling_file)],
                 check=True, capture_output=True, text=True,
             ).stdout
@@ -323,7 +345,7 @@ class DocumentationContracts(unittest.TestCase):
                 with self.subTest(path=path.relative_to(ROOT)):
                     values_file = pathlib.Path(output) / "values.yaml"
                     values_file.write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
-                    result = subprocess.run(
+                    result = helm_template(
                         ["helm", "template", "qa-example", str(chart_root), "--namespace", "qa-example", "-f", str(values_file)],
                         cwd=ROOT, text=True, capture_output=True,
                     )
@@ -334,7 +356,7 @@ class DocumentationContracts(unittest.TestCase):
     def test_external_otlp_example_is_optional_and_backend_neutral(self):
         chart = build_index()["applications"]
         values_path = ROOT / "examples/04-external-otlp/values.yaml"
-        result = subprocess.run(
+        result = helm_template(
             ["helm", "template", "otlp-example", str(chart), "--namespace", "examples", "--values", str(values_path)],
             cwd=ROOT, text=True, capture_output=True,
         )
@@ -350,7 +372,7 @@ class DocumentationContracts(unittest.TestCase):
     def test_scheduled_job_example_renders_schedule_and_job_pod_settings(self):
         chart = build_index()["applications"]
         values_path = ROOT / "examples/05-scheduled-job/values.yaml"
-        result = subprocess.run(
+        result = helm_template(
             ["helm", "template", "scheduled-report", str(chart), "--namespace", "examples", "--values", str(values_path)],
             cwd=ROOT, text=True, capture_output=True,
         )
@@ -379,7 +401,7 @@ class DocumentationContracts(unittest.TestCase):
             ("environment-a", "database-credentials-a", "app-data-a", "postgresql-rw.database.svc.cluster.local"),
             ("environment-b", "database-credentials-b", "app-data-b", "postgres.example.invalid"),
         ):
-            result = subprocess.run(
+            result = helm_template(
                 ["helm", "template", "portable-web", str(chart), "--values",
                  str(example / "base-values.yaml"), "--values",
                  str(example / f"{environment}.yaml")],
@@ -434,7 +456,7 @@ class DocumentationContracts(unittest.TestCase):
             output = pathlib.Path(output)
             values_file = output / "app-values.yaml"
             values_file.write_text(yaml.safe_dump(app_values, sort_keys=False))
-            direct = subprocess.run(
+            direct = helm_template(
                 ["helm", "template", "portable-web", str(chart), "--namespace", "portable-parity", "-f", str(values_file)],
                 cwd=ROOT, text=True, capture_output=True,
             )
@@ -447,7 +469,7 @@ class DocumentationContracts(unittest.TestCase):
                 values = {"enabled": True, "applications": {controller: [app]}}
                 values_file = output / f"{controller}.yaml"
                 values_file.write_text(yaml.safe_dump(values, sort_keys=False))
-                rendered = subprocess.run(
+                rendered = helm_template(
                     ["helm", "template", "platform-apps", str(platform_chart), "-f", str(topology_file), "-f", str(values_file)],
                     cwd=ROOT, text=True, capture_output=True,
                 )
@@ -462,7 +484,7 @@ class DocumentationContracts(unittest.TestCase):
                 self.assertEqual(extracted, app_values)
                 extracted_file = output / f"{controller}-app-values.yaml"
                 extracted_file.write_text(yaml.safe_dump(extracted, sort_keys=False))
-                gitops = subprocess.run(
+                gitops = helm_template(
                     ["helm", "template", "portable-web", str(chart), "--namespace", "portable-parity", "-f", str(extracted_file)],
                     cwd=ROOT, text=True, capture_output=True,
                 )
@@ -479,7 +501,7 @@ class DocumentationContracts(unittest.TestCase):
             tenant_values.write_text(yaml.safe_dump({
                 "foundation": {"tenants": {"example-tenant": {"gatewayPublic": False}}},
             }), encoding="utf-8")
-            tenant_result = subprocess.run(
+            tenant_result = helm_template(
                 ["helm", "template", "tenant-example", str(index["tenants"]),
                  "--values", str(tenant_values)],
                 cwd=ROOT, text=True, capture_output=True,
@@ -490,7 +512,7 @@ class DocumentationContracts(unittest.TestCase):
             self.assertEqual(namespace["metadata"]["name"], "example-tenant")
             self.assertEqual(namespace["metadata"]["labels"]["platform.example.org/gateway-public"], "false")
 
-            app_result = subprocess.run(
+            app_result = helm_template(
                 ["helm", "template", "first-http", str(index["applications"]),
                  "--namespace", "example-tenant", "--values",
                  str(ROOT / "examples/01-first-application/values.yaml")],
@@ -512,7 +534,7 @@ class DocumentationContracts(unittest.TestCase):
     def test_existing_private_route_targets_rendered_application_service(self):
         """The networking route binds to the app Service and private Gateway only."""
         index = build_index()
-        app_result = subprocess.run(
+        app_result = helm_template(
             ["helm", "template", "first-http", str(index["applications"]),
              "--namespace", "example-tenant", "--values",
              str(ROOT / "examples/01-first-application/values.yaml")],
@@ -539,7 +561,7 @@ class DocumentationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             values_file = pathlib.Path(output) / "networking.yaml"
             values_file.write_text(yaml.safe_dump(networking_values, sort_keys=False), encoding="utf-8")
-            rendered = subprocess.run(
+            rendered = helm_template(
                 ["helm", "template", "networking", str(index["networking"]),
                  "--values", str(values_file)], cwd=ROOT, text=True, capture_output=True,
             )
@@ -554,7 +576,7 @@ class DocumentationContracts(unittest.TestCase):
     def test_public_route_requires_explicit_opt_in_and_targets_rendered_application_service(self):
         """Public route uses the actual app Service only after both opt-ins."""
         index = build_index()
-        app_result = subprocess.run(
+        app_result = helm_template(
             ["helm", "template", "first-http", str(index["applications"]),
              "--namespace", "example-tenant", "--values",
              str(ROOT / "examples/01-first-application/values.yaml")],
@@ -583,7 +605,7 @@ class DocumentationContracts(unittest.TestCase):
             with tempfile.TemporaryDirectory() as output:
                 values_file = pathlib.Path(output) / "networking.yaml"
                 values_file.write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
-                return subprocess.run(
+                return helm_template(
                     ["helm", "template", "networking", str(index["networking"]),
                      "--values", str(values_file)], cwd=ROOT, text=True, capture_output=True,
                 )

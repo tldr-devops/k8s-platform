@@ -127,7 +127,7 @@ class Providers(unittest.TestCase):
         self.assertNotIn("sealedSecrets", values)
         self.assertNotIn("dependencies", read(chart / "Chart.yaml"))
         self.assertFalse((chart / "Chart.lock").exists())
-        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.3")
+        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.4")
 
         schema = Draft7Validator(json.loads((chart / "values.schema.json").read_text()))
         for removed_values in (
@@ -218,7 +218,7 @@ class Providers(unittest.TestCase):
         delivery_root = resolve_chart("delivery", PATHS)
         delivery_chart = read(delivery_root / "Chart.yaml")
         delivery_values = read(delivery_root / "values.yaml")
-        self.assertEqual(delivery_chart["version"], "3.0.3")
+        self.assertEqual(delivery_chart["version"], "3.0.4")
         self.assertNotIn("appVersion", delivery_chart)
         self.assertNotIn("dependencies", delivery_chart)
         self.assertFalse((delivery_root / "Chart.lock").exists())

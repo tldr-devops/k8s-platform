@@ -38,6 +38,62 @@ func TestStrictDryRunArgs(t *testing.T) {
 	}
 }
 
+func TestKindServerCommandsUseTheExplicitContext(t *testing.T) {
+	args := kubectlArgs("/private/run.kubeconfig", "kind-platform-ci-123-456-1-37", strictDryRunArgs())
+	joined := strings.Join(args, " ")
+	for _, expected := range []string{
+		"--kubeconfig /private/run.kubeconfig",
+		"--context kind-platform-ci-123-456-1-37",
+		"--dry-run=server",
+	} {
+		if !strings.Contains(joined, expected) {
+			t.Errorf("kind API command does not include %q: %s", expected, joined)
+		}
+	}
+	if got := strings.Join(kubectlArgs("/tmp/envtest.kubeconfig", "", strictDryRunArgs()), " "); strings.Contains(got, "--context") {
+		t.Fatalf("envtest mode unexpectedly selected an external context: %s", got)
+	}
+}
+
+func TestSelectedCRDsAreInstalledAndWaitedBeforeDryRuns(t *testing.T) {
+	apply := strings.Join(crdRegistrationArgs(), " ")
+	if !strings.Contains(apply, "--server-side") || !strings.Contains(apply, "--validate=strict") || strings.Contains(apply, "--dry-run") {
+		t.Fatalf("selected CRD setup must register definitions in the disposable cluster: %s", apply)
+	}
+	wait := strings.Join(crdEstablishedArgs("samples.example.invalid"), " ")
+	for _, expected := range []string{"--for=condition=Established", "crd/samples.example.invalid"} {
+		if !strings.Contains(wait, expected) {
+			t.Errorf("selected CRD wait does not include %q: %s", expected, wait)
+		}
+	}
+}
+
+func TestAPIServerVersionPatternRejectsUnreportedOrMalformedVersion(t *testing.T) {
+	for _, version := range []string{"v1.37.0", "v1.36.4-rc.1", "v1.35.8+vendor"} {
+		if !apiServerVersionPattern.MatchString(version) {
+			t.Errorf("valid API server gitVersion %q was rejected", version)
+		}
+	}
+	for _, version := range []string{"", "1.37.0", "v1.37", "v1.37.0/other"} {
+		if apiServerVersionPattern.MatchString(version) {
+			t.Errorf("malformed API server gitVersion %q was accepted", version)
+		}
+	}
+}
+
+func TestKubectlClientSkewRemainsWithinOneMinor(t *testing.T) {
+	for _, versions := range [][2]string{{"v1.35.10", "v1.36.4"}, {"v1.36.0", "v1.37.0"}, {"v1.36.0", "v1.36.4"}} {
+		if !kubectlServerSkewSupported(versions[0], versions[1]) {
+			t.Errorf("supported kubectl/server versions rejected: %v", versions)
+		}
+	}
+	for _, versions := range [][2]string{{"v1.36.0", "v1.38.0"}, {"v1.35.10", "v1.37.0"}} {
+		if kubectlServerSkewSupported(versions[0], versions[1]) {
+			t.Errorf("out-of-skew kubectl/server versions accepted: %v", versions)
+		}
+	}
+}
+
 func TestCRDDryRunForcesOnlyEphemeralFieldOwnership(t *testing.T) {
 	args := strings.Join(strictCRDDryRunArgs(), " ")
 	for _, expected := range []string{"--server-side", "--force-conflicts", "--validate=strict", "--dry-run=server"} {

@@ -2,9 +2,9 @@ apiVersion: v2
 name: gateway-crds
 description: Pinned Gateway API and Envoy Gateway CRDs for cluster-scoped installation
 type: application
-version: 1.0.2
+version: 1.0.3
 appVersion: 1.6.3
-kubeVersion: '>=1.34.0-0 <1.38.0-0'
+kubeVersion: '>=1.34.0-0'
 sources:
 - https://github.com/kubernetes-sigs/gateway-api
 - https://github.com/envoyproxy/gateway

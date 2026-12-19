@@ -1,9 +1,9 @@
 dependencies:
 - name: helpers
   repository: file://../../../libraries/helpers/v0
-  version: 0.1.1
+  version: 0.1.2
 - name: gateway-helm
   repository: oci://docker.io/envoyproxy
   version: 1.10.0
-digest: sha256:293a76b920e3b3e3a838eb811b17091634542f0c2031712bbb2c25fd2286ad18
-generated: "2026-12-15T22:08:33.282755995Z"
+digest: sha256:ede47fa5077acce049423d5e6eb23586e4329915a5f9c3783dedc4415b103f8b
+generated: "2026-12-19T19:33:29.302341319Z"

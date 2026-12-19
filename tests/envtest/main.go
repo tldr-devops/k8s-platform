@@ -14,7 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +32,9 @@ const (
 	customResourceDefAPI  = "apiextensions.k8s.io/v1"
 	customResourceDefKind = "CustomResourceDefinition"
 )
+
+var apiServerVersionPattern = regexp.MustCompile(`^v1\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$`)
+var apiServerMinorPattern = regexp.MustCompile(`^v1\.(\d+)\.\d+(?:[-+][A-Za-z0-9.-]+)?$`)
 
 type fixture struct {
 	name    string
@@ -59,18 +64,33 @@ func main() {
 
 func run() (result error) {
 	var (
-		chartRoot       = flag.String("chart-root", "", "read-only repository root")
-		renderDir       = flag.String("render-dir", "", "positive Kubernetes render corpus")
-		assetsDir       = flag.String("assets-dir", "", "verified envtest asset directory")
-		unvalidatedPath = flag.String("known-unvalidated", "", "explicitly unvalidated GVK inventory")
-		emptyPath       = flag.String("known-empty", "", "explicitly empty render fixture inventory")
+		chartRoot        = flag.String("chart-root", "", "read-only repository root")
+		renderDir        = flag.String("render-dir", "", "positive Kubernetes render corpus")
+		assetsDir        = flag.String("assets-dir", "", "verified envtest asset directory")
+		unvalidatedPath  = flag.String("known-unvalidated", "", "explicitly unvalidated GVK inventory")
+		emptyPath        = flag.String("known-empty", "", "explicitly empty render fixture inventory")
+		serverKubeconfig = flag.String("server-kubeconfig", "", "dedicated kubeconfig for an already-created disposable API server")
+		serverContext    = flag.String("server-context", "", "explicit context in the dedicated server kubeconfig")
+		kubectlPath      = flag.String("kubectl", "", "absolute path to the pinned kubectl executable")
+		expectedVersion  = flag.String("expected-server-version", "", "exact Kubernetes version encoded by the selected kind image")
 	)
 	flag.Parse()
-	if flag.NArg() != 0 || *chartRoot == "" || *renderDir == "" || *assetsDir == "" {
-		return errors.New("arguments must provide chart-root, render-dir, and assets-dir")
+	existingServer := *serverKubeconfig != "" || *serverContext != "" || *kubectlPath != "" || *expectedVersion != ""
+	if flag.NArg() != 0 || *chartRoot == "" || *renderDir == "" {
+		return errors.New("arguments must provide chart-root and render-dir")
+	}
+	if existingServer {
+		if *serverKubeconfig == "" || *serverContext == "" || *kubectlPath == "" || *expectedVersion == "" || *assetsDir != "" {
+			return errors.New("kind API mode requires server-kubeconfig, server-context, kubectl, and expected-server-version, and does not accept assets-dir")
+		}
+		if !regexp.MustCompile(`^1\.\d+\.\d+$`).MatchString(*expectedVersion) {
+			return errors.New("expected-server-version must be an exact Kubernetes x.y.z version")
+		}
+	} else if *assetsDir == "" {
+		return errors.New("arguments must provide assets-dir for envtest mode")
 	}
 
-	// This runner never reads ambient kubeconfig or selects an existing cluster.
+	// Ambient kubeconfig is never used; kind mode requires an explicit private config and context.
 	for _, key := range []string{"KUBECONFIG", "KUBEBUILDER_ASSETS", "USE_EXISTING_CLUSTER"} {
 		_ = os.Unsetenv(key)
 	}
@@ -83,9 +103,34 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("invalid render-dir")
 	}
-	assetsPath, err := filepath.Abs(*assetsDir)
-	if err != nil {
-		return errors.New("invalid assets-dir")
+	assetsPath := ""
+	if !existingServer {
+		assetsPath, err = filepath.Abs(*assetsDir)
+		if err != nil {
+			return errors.New("invalid assets-dir")
+		}
+	} else {
+		if !regexp.MustCompile(`^kind-[a-z0-9][a-z0-9-]*[a-z0-9]$`).MatchString(*serverContext) {
+			return errors.New("server-context must be the generated kind context for the disposable cluster")
+		}
+		absoluteKubeconfig, absErr := filepath.Abs(*serverKubeconfig)
+		if absErr != nil {
+			return errors.New("invalid server-kubeconfig")
+		}
+		kubeconfigInfo, statErr := os.Lstat(absoluteKubeconfig)
+		if statErr != nil || !kubeconfigInfo.Mode().IsRegular() || kubeconfigInfo.Mode().Perm()&0077 != 0 || kubeconfigInfo.Mode().Perm()&0400 == 0 {
+			return errors.New("server-kubeconfig must be a private regular file")
+		}
+		*serverKubeconfig = absoluteKubeconfig
+		absoluteKubectl, absErr := filepath.Abs(*kubectlPath)
+		if absErr != nil {
+			return errors.New("invalid kubectl path")
+		}
+		kubectlInfo, statErr := os.Lstat(absoluteKubectl)
+		if statErr != nil || !kubectlInfo.Mode().IsRegular() || kubectlInfo.Mode().Perm()&0111 == 0 {
+			return errors.New("kubectl must be an executable regular file")
+		}
+		*kubectlPath = absoluteKubectl
 	}
 	if *unvalidatedPath == "" {
 		*unvalidatedPath = filepath.Join(root, "tests", "envtest", "known-unvalidated.json")
@@ -101,10 +146,12 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("invalid known-empty path")
 	}
-	for _, name := range []string{"etcd", "kube-apiserver", "kubectl"} {
-		info, statErr := os.Stat(filepath.Join(assetsPath, name))
-		if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-			return fmt.Errorf("verified asset unavailable: %s", name)
+	if !existingServer {
+		for _, name := range []string{"etcd", "kube-apiserver", "kubectl"} {
+			info, statErr := os.Stat(filepath.Join(assetsPath, name))
+			if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+				return fmt.Errorf("verified asset unavailable: %s", name)
+			}
 		}
 	}
 
@@ -134,6 +181,12 @@ func run() (result error) {
 	selectedCRDs := selectCRDs(fixtures, crds, crdByGroupKind)
 	fmt.Printf("[envtest] corpus fixtures=%d empty=%d objects=%d crds_available=%d crds_registered=%d\n",
 		len(fixtures), len(emptyFixtures), countObjects(fixtures), len(crds), len(selectedCRDs))
+	if existingServer {
+		return runKindServer(
+			*serverKubeconfig, *serverContext, *kubectlPath, *expectedVersion,
+			fixtures, selectedCRDs, crdByGroupKind, expected,
+		)
+	}
 
 	useExistingCluster := false
 	environment := &envtest.Environment{
@@ -186,8 +239,59 @@ func run() (result error) {
 	}
 
 	kubectl := filepath.Join(runtimeAssets, "kubectl")
-	namespaces := namespacesFor(fixtures)
-	for _, namespace := range namespaces {
+	apiVersion, err := readAPIServerVersion(kubectl, kubeconfig, "", workDir)
+	if err != nil {
+		return err
+	}
+	return validateCorpus(kubectl, kubeconfig, "", workDir, fixtures, crdByGroupKind, expected, apiVersion)
+}
+
+func runKindServer(kubeconfig, context, kubectl, expectedVersion string, fixtures []fixture,
+	selectedCRDs []*apiextensionsv1.CustomResourceDefinition, crdByGroupKind map[string]crdSource,
+	expected map[string]unvalidatedEntry) (result error) {
+	workDir, err := os.MkdirTemp("/tmp", "k8s-platform-kind-api-")
+	if err != nil {
+		return errors.New("temporary API test directory unavailable")
+	}
+	defer os.RemoveAll(workDir)
+	if err := os.Chmod(workDir, 0700); err != nil {
+		return errors.New("temporary API test directory permissions failed")
+	}
+	sanitizeEnvironment(workDir)
+	apiVersion, err := readAPIServerVersion(kubectl, kubeconfig, context, workDir)
+	if err != nil {
+		return err
+	}
+	if apiVersion != "v"+expectedVersion {
+		return fmt.Errorf("kind API server version %s differs from pinned image version v%s", apiVersion, expectedVersion)
+	}
+	if err := registerCRDs(kubectl, kubeconfig, context, workDir, selectedCRDs); err != nil {
+		return err
+	}
+	return validateCorpus(kubectl, kubeconfig, context, workDir, fixtures, crdByGroupKind, expected, apiVersion)
+}
+
+func registerCRDs(kubectl, kubeconfig, context, home string, crds []*apiextensionsv1.CustomResourceDefinition) error {
+	for _, crd := range crds {
+		body, err := json.Marshal(crd)
+		if err != nil {
+			return errors.New("selected CRD could not be encoded")
+		}
+		if _, err := runKubectl(kubectl, kubeconfig, context, home, body, crdRegistrationArgs()); err != nil {
+			fmt.Printf("[envtest] crd-setup-failed name=%s\n", crd.Name)
+			return errors.New("selected chart CRD could not be registered in the disposable API server")
+		}
+		if _, err := runKubectl(kubectl, kubeconfig, context, home, nil, crdEstablishedArgs(crd.Name)); err != nil {
+			fmt.Printf("[envtest] crd-establishment-failed name=%s\n", crd.Name)
+			return errors.New("selected chart CRD was not established in the disposable API server")
+		}
+	}
+	return nil
+}
+
+func validateCorpus(kubectl, kubeconfig, context, home string, fixtures []fixture,
+	crdByGroupKind map[string]crdSource, expected map[string]unvalidatedEntry, apiVersion string) error {
+	for _, namespace := range namespacesFor(fixtures) {
 		if namespace == "default" {
 			continue
 		}
@@ -196,11 +300,11 @@ func run() (result error) {
 			"kind":       "Namespace",
 			"metadata":   map[string]any{"name": namespace},
 		}
-		body, marshalErr := json.Marshal(object)
-		if marshalErr != nil {
+		body, err := json.Marshal(object)
+		if err != nil {
 			return errors.New("namespace setup object could not be encoded")
 		}
-		if _, err := runKubectl(kubectl, kubeconfig, workDir, body, setupNamespaceArgs()); err != nil {
+		if _, err := runKubectl(kubectl, kubeconfig, context, home, body, setupNamespaceArgs()); err != nil {
 			fmt.Printf("[envtest] namespace-setup-failed name=%s\n", namespace)
 			return errors.New("isolated namespace setup failed")
 		}
@@ -210,11 +314,11 @@ func run() (result error) {
 	unknownUnvalidated := make(map[string]bool)
 	recordUnvalidated := func(item fixture, index int, object *unstructured.Unstructured, gvk resourceIdentity, reason string) {
 		key := gvk.key()
-		entry, expected := expected[key]
+		entry, known := expected[key]
 		fmt.Printf("[envtest] unvalidated fixture=%s object=%d apiVersion=%s kind=%s reason=%s\n",
 			item.name, index+1, object.GetAPIVersion(), object.GetKind(), reason)
 		seenUnvalidated[key] = true
-		if !expected || entry.Reason != reason {
+		if !known || entry.Reason != reason {
 			unknownUnvalidated[key] = true
 		}
 	}
@@ -222,12 +326,12 @@ func run() (result error) {
 	rejected := 0
 	for _, item := range fixtures {
 		for index, object := range item.objects {
-			gvk, gvkErr := identityFor(object)
-			if gvkErr != nil {
+			gvk, err := identityFor(object)
+			if err != nil {
 				return fmt.Errorf("fixture %s object %d has invalid identity", item.name, index+1)
 			}
-			body, marshalErr := json.Marshal(object.Object)
-			if marshalErr != nil {
+			body, err := json.Marshal(object.Object)
+			if err != nil {
 				return fmt.Errorf("fixture %s object %d could not be encoded", item.name, index+1)
 			}
 			if reason, unavailable := preflightUnvalidated(gvk, crdByGroupKind); unavailable {
@@ -236,11 +340,11 @@ func run() (result error) {
 			}
 			args := strictDryRunArgs()
 			if object.GetAPIVersion() == customResourceDefAPI && object.GetKind() == customResourceDefKind {
-				// The envtest installer owns these fields; force only this non-persisting probe.
+				// The selected CRDs are registered only in this disposable cluster; this probe itself stays non-persisting.
 				args = strictCRDDryRunArgs()
 			}
-			stderr, applyErr := runKubectl(kubectl, kubeconfig, workDir, body, args)
-			if applyErr == nil {
+			stderr, err := runKubectl(kubectl, kubeconfig, context, home, body, args)
+			if err == nil {
 				validated++
 				continue
 			}
@@ -267,8 +371,8 @@ func run() (result error) {
 	if len(seenUnvalidated) != 0 {
 		status = "partial"
 	}
-	fmt.Printf("[envtest] result=%s envtest_version=1.36.0 strict_dry_runs=%d rejected=%d unvalidated_objects=%d unvalidated_kinds=%d\n",
-		status, validated, rejected, countUnvalidated(fixtures, seenUnvalidated), len(seenUnvalidated))
+	fmt.Printf("[envtest] result=%s actual_api_version=%s strict_dry_runs=%d rejected=%d unvalidated_objects=%d unvalidated_kinds=%d\n",
+		status, apiVersion, validated, rejected, countUnvalidated(fixtures, seenUnvalidated), len(seenUnvalidated))
 	if len(unknownUnvalidated) != 0 {
 		keys := make([]string, 0, len(unknownUnvalidated))
 		for key := range unknownUnvalidated {
@@ -281,6 +385,45 @@ func run() (result error) {
 		return fmt.Errorf("strict server dry-run rejected %d resources", rejected)
 	}
 	return nil
+}
+
+func readAPIServerVersion(kubectl, kubeconfig, context, home string) (string, error) {
+	output, err := runKubectlOutput(kubectl, kubeconfig, context, home, []string{"version", "-o=json"})
+	if err != nil {
+		return "", errors.New("API server version query failed")
+	}
+	var response struct {
+		ClientVersion struct {
+			GitVersion string `json:"gitVersion"`
+		} `json:"clientVersion"`
+		ServerVersion struct {
+			GitVersion string `json:"gitVersion"`
+		} `json:"serverVersion"`
+	}
+	if err := json.Unmarshal(output, &response); err != nil ||
+		!apiServerVersionPattern.MatchString(response.ClientVersion.GitVersion) ||
+		!apiServerVersionPattern.MatchString(response.ServerVersion.GitVersion) {
+		return "", errors.New("kubectl returned an invalid client or API server gitVersion")
+	}
+	if !kubectlServerSkewSupported(response.ClientVersion.GitVersion, response.ServerVersion.GitVersion) {
+		return "", errors.New("pinned kubectl client is outside the supported one-minor API server skew")
+	}
+	return response.ServerVersion.GitVersion, nil
+}
+
+func kubectlServerSkewSupported(clientVersion, serverVersion string) bool {
+	clientMatch := apiServerMinorPattern.FindStringSubmatch(clientVersion)
+	serverMatch := apiServerMinorPattern.FindStringSubmatch(serverVersion)
+	if len(clientMatch) != 2 || len(serverMatch) != 2 {
+		return false
+	}
+	clientMinor, clientErr := strconv.Atoi(clientMatch[1])
+	serverMinor, serverErr := strconv.Atoi(serverMatch[1])
+	if clientErr != nil || serverErr != nil {
+		return false
+	}
+	difference := clientMinor - serverMinor
+	return difference >= -1 && difference <= 1
 }
 
 func loadExpectedUnvalidated(path string) (map[string]unvalidatedEntry, error) {
@@ -330,7 +473,7 @@ func loadExpectedEmpty(path string) (map[string]unvalidatedEntry, error) {
 func loadCorpus(renderDir string, expectedEmpty map[string]unvalidatedEntry) ([]fixture, []emptyFixture, error) {
 	entries, err := os.ReadDir(renderDir)
 	if err != nil {
-		return nil, nil, errors.New("Kubernetes 1.36 render corpus is unavailable")
+		return nil, nil, errors.New("render corpus is unavailable")
 	}
 	var fixtures []fixture
 	var empty []emptyFixture
@@ -368,7 +511,7 @@ func loadCorpus(renderDir string, expectedEmpty map[string]unvalidatedEntry) ([]
 		fixtures = append(fixtures, fixture{name: entry.Name(), objects: objects})
 	}
 	if len(fixtures) == 0 {
-		return nil, nil, errors.New("Kubernetes 1.36 render corpus has no positive fixtures")
+		return nil, nil, errors.New("render corpus has no positive fixtures")
 	}
 	for name := range expectedEmpty {
 		if !seenEmpty[name] {
@@ -510,7 +653,7 @@ func loadCRDs(chartDir string, fixtures []fixture) (map[string]crdSource, map[st
 	}
 	for _, item := range fixtures {
 		for _, object := range item.objects {
-			if err := add(object, "build/render/1.36/"+item.name); err != nil {
+			if err := add(object, "render/"+item.name); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -689,6 +832,14 @@ func setupNamespaceArgs() []string {
 	return []string{"apply", "--server-side", "--field-manager=" + fieldManager, "--validate=strict", "-f", "-"}
 }
 
+func crdRegistrationArgs() []string {
+	return []string{"apply", "--server-side", "--field-manager=" + fieldManager, "--validate=strict", "-f", "-"}
+}
+
+func crdEstablishedArgs(name string) []string {
+	return []string{"wait", "--for=condition=Established", "--timeout=120s", "crd/" + name}
+}
+
 func strictDryRunArgs() []string {
 	return []string{"apply", "--server-side", "--field-manager=" + fieldManager, "--validate=strict", "--dry-run=server", "-f", "-"}
 }
@@ -697,10 +848,8 @@ func strictCRDDryRunArgs() []string {
 	return []string{"apply", "--server-side", "--force-conflicts", "--field-manager=" + fieldManager, "--validate=strict", "--dry-run=server", "-f", "-"}
 }
 
-func runKubectl(kubectl, kubeconfig, home string, input []byte, args []string) ([]byte, error) {
-	fullArgs := []string{"--kubeconfig", kubeconfig}
-	fullArgs = append(fullArgs, args...)
-	command := exec.Command(kubectl, fullArgs...)
+func runKubectl(kubectl, kubeconfig, context, home string, input []byte, args []string) ([]byte, error) {
+	command := exec.Command(kubectl, kubectlArgs(kubeconfig, context, args)...)
 	command.Env = []string{"HOME=" + home, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 	command.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
@@ -708,6 +857,28 @@ func runKubectl(kubectl, kubeconfig, home string, input []byte, args []string) (
 	command.Stderr = &stderr
 	err := command.Run()
 	return stderr.Bytes(), err
+}
+
+func runKubectlOutput(kubectl, kubeconfig, context, home string, args []string) ([]byte, error) {
+	command := exec.Command(kubectl, kubectlArgs(kubeconfig, context, args)...)
+	command.Env = []string{"HOME=" + home, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
+func kubectlArgs(kubeconfig, context string, args []string) []string {
+	fullArgs := []string{"--kubeconfig", kubeconfig}
+	if context != "" {
+		fullArgs = append(fullArgs, "--context", context)
+	}
+	fullArgs = append(fullArgs, args...)
+	return fullArgs
 }
 
 func sanitizeEnvironment(home string) {

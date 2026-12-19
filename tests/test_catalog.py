@@ -99,7 +99,7 @@ class ChartIndex(unittest.TestCase):
         root = resolve_chart("telemetry-agent", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.4")
+        self.assertEqual(chart["version"], "0.1.5")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         self.assertNotIn("helpers", schema["properties"])
@@ -128,7 +128,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.2")
+        self.assertEqual(chart["version"], "0.1.3")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         retained = {
@@ -143,7 +143,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "3.0.3")
+        self.assertEqual(chart["version"], "3.0.4")
         self.assertNotIn("appVersion", chart)
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
@@ -166,7 +166,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.2.1")
+        self.assertEqual(chart["version"], "0.2.2")
         dependencies = chart.get("dependencies", [])
         self.assertEqual([dep["name"] for dep in dependencies], ["helpers", "gateway-helm"])
         envoy = dependencies[1]
@@ -216,7 +216,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.3.0")
+        self.assertEqual(chart["version"], "0.3.1")
         dependency = chart["dependencies"][0]
         self.assertEqual(dependency["name"], "cert-manager")
         self.assertNotIn("alias", dependency)
@@ -227,7 +227,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.2")
+        self.assertEqual(chart["version"], "0.1.3")
         dependencies = chart["dependencies"]
         self.assertEqual([dep["name"] for dep in dependencies], ["clickstack"])
         self.assertEqual(dependencies[0], {
