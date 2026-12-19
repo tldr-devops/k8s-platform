@@ -26,6 +26,24 @@ def helm_template_command(command):
 
 
 class DocumentationContracts(unittest.TestCase):
+    def test_ci_prepares_locked_chart_dependencies_before_helm_documentation_tests(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/ci.yaml").read_text(encoding="utf-8"),
+            Loader=yaml.BaseLoader,
+        )
+        steps = workflow["jobs"]["scope"]["steps"]
+        helm_install = next(i for i, step in enumerate(steps)
+                            if step.get("run") == "bash scripts/ci-install-tools.sh helm")
+        docs_tests = next(i for i, step in enumerate(steps)
+                          if step.get("name") == "Validate local documentation links and catalog inventory")
+        prepare = steps[docs_tests - 1]
+        self.assertEqual(prepare.get("name"), "Build locked dependencies for documentation render charts")
+        self.assertLess(helm_install, docs_tests - 1)
+        self.assertIn("scripts/ci-chart-tests.py --build-only --targets-json", prepare["run"])
+        self.assertIn('"applications"', prepare["run"])
+        self.assertIn('"telemetry-agent-standalone"', prepare["run"])
+        self.assertIn("test_documentation.py", steps[docs_tests]["run"])
+
     def test_helm_template_helper_pins_default_and_preserves_intentional_version(self):
         default = ["helm", "template", "example", "chart"]
         self.assertEqual(

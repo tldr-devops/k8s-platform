@@ -48,6 +48,8 @@ def main():
 
     result = RecordingResult()
     suite.run(result)
+    for test, traceback in (*result.failures, *result.errors):
+        print(f"FAIL: {test.id()}\n{traceback}", file=sys.stderr)
     try:
         sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
                              text=True, capture_output=True).stdout.strip()

@@ -38,6 +38,22 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: bash scripts/ci-install-tools.sh helm
+      - name: Build locked dependencies for documentation render charts
+        run: |
+          targets=$(python3 - <<'PY'
+          import json
+          import sys
+          sys.path.insert(0, "scripts")
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("ci_scope", "scripts/ci-scope.py")
+          scope = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(scope)
+          roots = scope.root_index()
+          names = {"applications", "autoscaling", "kafka", "networking", "object-storage", "rabbitmq", "storage", "tenants", "telemetry-agent", "telemetry-agent-standalone"}
+          print(json.dumps([target for target in roots.values() if target["name"] in names]))
+          PY
+          )
+          python3 scripts/ci-chart-tests.py --build-only --targets-json "$targets"
       - name: Validate local documentation links and catalog inventory
         run: |
           python3 scripts/check-doc-links.py
