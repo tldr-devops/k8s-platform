@@ -1,0 +1,9 @@
+# Stage 7. This existing pinned Git recipe installs only Gateway API CRDs.
+# Wait for its Ready condition and the pre-existing Cilium Gateway CRDs/controller
+# before enabling the networking release; this does not install or configure Cilium.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        gatewayCrdsGit:
+          enabled: true

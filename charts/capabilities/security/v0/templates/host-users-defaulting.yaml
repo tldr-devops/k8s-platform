@@ -1,0 +1,52 @@
+{{- if .Values.hostUsersDefaulting.enabled -}}
+{{- $prefix := .Values.global.platform.labels.prefix -}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: {{ printf "%s-hostusers-default" $prefix | quote }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    resourceRules:
+      - operations: ["CREATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: '[JSONPatch{op: "add", path: "/spec/hostUsers", value: false}]'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ printf "%s-hostusers-default" $prefix | quote }}
+spec:
+  policyName: {{ printf "%s-hostusers-default" $prefix | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ printf "%s-hostusers" $prefix | quote }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - operations: ["CREATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+  validations:
+    - expression: 'has(object.spec.hostUsers) && object.spec.hostUsers == false'
+      message: hostUsers must be false for every Pod in cluster-wide secure mode.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ printf "%s-hostusers" $prefix | quote }}
+spec:
+  policyName: {{ printf "%s-hostusers" $prefix | quote }}
+  validationActions: [Deny]
+{{- end -}}

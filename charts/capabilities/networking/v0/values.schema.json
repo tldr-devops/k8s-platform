@@ -13,273 +13,13 @@
         "environment": {
           "type": "string"
         },
-        "domain": {
-          "type": "string"
-        },
-        "storageClass": {
-          "type": "string"
-        },
-        "gatewayName": {
-          "type": "string"
-        },
-        "gatewayNamespace": {
-          "type": "string"
-        },
-        "issuerName": {
-          "type": "string"
-        },
         "platform": {
           "type": "object",
-          "additionalProperties": false,
+          "additionalProperties": true,
           "properties": {
-            "identity": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                },
-                "provider": {
-                  "type": "string",
-                  "enum": [
-                    "authentik"
-                  ]
-                },
-                "namespace": {
-                  "type": "string"
-                },
-                "baseURL": {
-                  "type": "string"
-                },
-                "issuerURL": {
-                  "type": "string"
-                },
-                "clientId": {
-                  "type": "string"
-                },
-                "argocd": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "namespace": {
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    },
-                    "clientId": {
-                      "type": "string"
-                    },
-                    "applicationSlug": {
-                      "type": "string"
-                    },
-                    "adminsGroup": {
-                      "type": "string"
-                    },
-                    "viewersGroup": {
-                      "type": "string"
-                    },
-                    "projects": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "clientSecretRef": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "name": {
-                          "type": "string"
-                        },
-                        "key": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "rootCA": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            },
-            "secrets": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "storeName": {
-                  "type": "string"
-                },
-                "storeKind": {
-                  "type": "string",
-                  "enum": [
-                    "SecretStore",
-                    "ClusterSecretStore"
-                  ]
-                }
-              }
-            },
-            "backup": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "retention": {
-                  "type": "string",
-                  "pattern": "^[1-9][0-9]*[dwm]$"
-                },
-                "storageLocation": {
-                  "type": "string"
-                },
-                "required": {
-                  "type": "boolean"
-                }
-              }
-            },
-            "telemetry": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "namespace": {
-                  "type": "string"
-                },
-                "endpoint": {
-                  "type": "string"
-                },
-                "apiKeySecretName": {
-                  "type": "string"
-                },
-                "caSecretName": {
-                  "type": "string"
-                },
-                "enabled": {
-                  "type": "boolean"
-                },
-                "protocol": {
-                  "type": "string"
-                },
-                "logs": {
-                  "type": "boolean"
-                },
-                "metrics": {
-                  "type": "boolean"
-                },
-                "traces": {
-                  "type": "boolean"
-                }
-              }
-            },
-            "registry": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "prefix": {
-                  "type": "string"
-                },
-                "imagePullSecrets": {
-                  "type": "array",
-                  "items": {}
-                }
-              }
-            },
-            "scheduling": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "nodeSelector": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "properties": {}
-                },
-                "tolerations": {
-                  "type": "array",
-                  "items": {}
-                },
-                "runtimeClassName": {
-                  "type": "string"
-                },
-                "priorityClassName": {
-                  "type": "string"
-                },
-                "topologyKey": {
-                  "type": "string"
-                },
-                "whenUnsatisfiable": {
-                  "type": "string",
-                  "enum": [
-                    "ScheduleAnyway",
-                    "DoNotSchedule"
-                  ]
-                }
-              }
-            },
-            "availability": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "replicas": {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                "mode": {
-                  "type": "string",
-                  "enum": [
-                    "highAvailability",
-                    "singleNode"
-                  ]
-                },
-                "pdb": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "maxUnavailable": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  }
-                }
-              }
-            },
-            "security": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "tenantPolicy": {
-                  "type": "string",
-                  "enum": [
-                    "restricted",
-                    "baseline"
-                  ]
-                },
-                "psaVersion": {
-                  "type": "string",
-                  "pattern": "^v1\\.(34|35|36)$"
-                },
-                "readOnlyRootFilesystem": {
-                  "type": "boolean"
-                },
-                "automountServiceAccountToken": {
-                  "type": "boolean"
-                },
-                "userNamespaces": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            },
             "labels": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "prefix": {
                   "type": "string",
@@ -289,29 +29,14 @@
                 },
                 "common": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "properties": {}
-                }
-              }
-            },
-            "annotations": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "common": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
+                  "additionalProperties": true,
                   "properties": {}
                 }
               }
             },
             "tenancy": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "tenant": {
                   "type": "string"
@@ -327,87 +52,75 @@
                 }
               }
             },
-            "resources": {
+            "cloud": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
-                "requests": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "cpu": {
-                      "type": "string"
-                    },
-                    "memory": {
-                      "type": "string"
-                    },
-                    "ephemeral-storage": {
-                      "type": "string"
-                    }
-                  }
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "generic",
+                    "aws",
+                    "azure",
+                    "gcp"
+                  ]
                 },
-                "limits": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "cpu": {
-                      "type": "string"
-                    },
-                    "memory": {
-                      "type": "string"
-                    },
-                    "ephemeral-storage": {
-                      "type": "string"
-                    }
-                  }
+                "region": {
+                  "type": "string"
                 }
               }
             },
-            "autoscaling": {
+            "availability": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
+              "properties": {
+                "replicas": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "identity": {
+              "type": "object",
+              "additionalProperties": true,
               "properties": {
                 "enabled": {
                   "type": "boolean"
                 },
-                "minReplicas": {
-                  "type": "integer",
-                  "minimum": 0
+                "namespace": {
+                  "type": "string"
                 },
-                "maxReplicas": {
-                  "type": "integer",
-                  "minimum": 0
+                "baseURL": {
+                  "type": "string"
                 },
-                "cpuTarget": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 100
-                },
-                "vpaMode": {
-                  "type": "string",
-                  "enum": [
-                    "Off",
-                    "Initial",
-                    "Recreate",
-                    "InPlaceOrRecreate"
-                  ]
+                "argocd": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             },
             "network": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "clusterDomain": {
                   "type": "string"
                 },
                 "gateways": {
                   "type": "object",
-                  "additionalProperties": false,
+                  "additionalProperties": true,
                   "properties": {
                     "private": {
                       "type": "object",
-                      "additionalProperties": false,
+                      "additionalProperties": true,
                       "properties": {
                         "enabled": {
                           "type": "boolean"
@@ -450,7 +163,7 @@
                               "type",
                               "value"
                             ],
-                            "additionalProperties": false,
+                            "additionalProperties": true,
                             "properties": {
                               "type": {
                                 "enum": [
@@ -474,9 +187,7 @@
                         },
                         "annotations": {
                           "type": "object",
-                          "additionalProperties": {
-                            "type": "string"
-                          },
+                          "additionalProperties": true,
                           "properties": {}
                         },
                         "port": {
@@ -491,7 +202,7 @@
                     },
                     "public": {
                       "type": "object",
-                      "additionalProperties": false,
+                      "additionalProperties": true,
                       "properties": {
                         "enabled": {
                           "type": "boolean"
@@ -534,7 +245,7 @@
                               "type",
                               "value"
                             ],
-                            "additionalProperties": false,
+                            "additionalProperties": true,
                             "properties": {
                               "type": {
                                 "enum": [
@@ -558,9 +269,7 @@
                         },
                         "annotations": {
                           "type": "object",
-                          "additionalProperties": {
-                            "type": "string"
-                          },
+                          "additionalProperties": true,
                           "properties": {}
                         },
                         "port": {
@@ -577,152 +286,18 @@
                 },
                 "routes": {
                   "type": "object",
-                  "additionalProperties": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "hostname",
-                      "namespace",
-                      "service",
-                      "auth"
-                    ],
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean"
-                      },
-                      "hostname": {
-                        "type": "string",
-                        "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
-                      },
-                      "namespace": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "exposure": {
-                        "enum": [
-                          "private",
-                          "public"
-                        ]
-                      },
-                      "service": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "name",
-                          "port"
-                        ],
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "port": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 65535
-                          },
-                          "targetPort": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 65535
-                          }
-                        }
-                      },
-                      "path": {
-                        "type": "string",
-                        "pattern": "^/"
-                      },
-                      "auth": {
-                        "enum": [
-                          "oidc",
-                          "external",
-                          "none"
-                        ]
-                      },
-                      "anonymousAllowed": {
-                        "type": "boolean"
-                      },
-                      "externalAuth": {
-                        "type": "object",
-                        "properties": {
-                          "serviceName": {
-                            "type": "string"
-                          },
-                          "port": {
-                            "type": "integer"
-                          },
-                          "pathPrefix": {
-                            "type": "string"
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      "responseHeaders": {
-                        "type": "object",
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "podSelector": {
-                        "type": "object",
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      },
-                      "oidcConfigured": {
-                        "type": "boolean"
-                      }
-                    }
-                  },
+                  "additionalProperties": true,
                   "properties": {}
-                }
-              }
-            },
-            "tls": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                },
-                "mode": {
-                  "type": "string",
-                  "enum": [
-                    "existingSecret",
-                    "certManager"
-                  ]
-                },
-                "issuerRef": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "Issuer",
-                        "ClusterIssuer"
-                      ]
-                    }
-                  }
-                },
-                "privateSecretName": {
-                  "type": "string"
-                },
-                "publicSecretName": {
-                  "type": "string"
                 }
               }
             },
             "dns": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "internal": {
                   "type": "object",
-                  "additionalProperties": false,
+                  "additionalProperties": true,
                   "properties": {
                     "enabled": {
                       "type": "boolean"
@@ -743,7 +318,7 @@
                     },
                     "targets": {
                       "type": "object",
-                      "additionalProperties": false,
+                      "additionalProperties": true,
                       "properties": {
                         "private": {
                           "type": "string"
@@ -757,7 +332,7 @@
                 },
                 "public": {
                   "type": "object",
-                  "additionalProperties": false,
+                  "additionalProperties": true,
                   "properties": {
                     "enabled": {
                       "type": "boolean"
@@ -766,20 +341,40 @@
                 }
               }
             },
-            "cloud": {
+            "tls": {
               "type": "object",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
-                "provider": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "mode": {
                   "type": "string",
                   "enum": [
-                    "generic",
-                    "aws",
-                    "azure",
-                    "gcp"
+                    "existingSecret",
+                    "certManager"
                   ]
                 },
-                "region": {
+                "issuerRef": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "Issuer",
+                        "ClusterIssuer"
+                      ]
+                    }
+                  }
+                },
+                "privateSecretName": {
+                  "type": "string"
+                },
+                "publicSecretName": {
                   "type": "string"
                 }
               }
@@ -874,6 +469,26 @@
         },
         "ciliumBackendPolicies": {
           "type": "boolean"
+        },
+        "identityRoutes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "authentik": {
+              "type": "string",
+              "enum": [
+                "private",
+                "public"
+              ]
+            },
+            "argocd": {
+              "type": "string",
+              "enum": [
+                "private",
+                "public"
+              ]
+            }
+          }
         }
       }
     },

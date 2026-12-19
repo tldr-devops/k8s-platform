@@ -9,6 +9,28 @@ from chart_paths import EXPECTED_NAMES, baseline_chart_index, build_index, resol
 def read(p): return yaml.safe_load(p.read_text())
 CHART_PATHS = build_index(CHARTS)
 class ChartIndex(unittest.TestCase):
+    def test_documented_catalog_matches_indexed_chart_inventory(self):
+        documented = {}
+        catalog = (ROOT / "docs/catalog.md").read_text()
+        for line in catalog.splitlines():
+            match = re.fullmatch(r"\| `([^`]+)` \| (.+) \|", line)
+            if not match:
+                continue
+            role, listed = match.groups()
+            self.assertNotIn(role, documented, f"duplicate catalog role: {role}")
+            names = [name.strip().removesuffix(" (not installable)") for name in listed.split(",")]
+            self.assertTrue(all(names), f"empty chart name in role {role}")
+            self.assertEqual(len(names), len(set(names)), f"duplicate chart name in role {role}")
+            documented[role] = set(names)
+
+        indexed = {}
+        for name, path in CHART_PATHS.items():
+            relative = path.relative_to(CHARTS)
+            role, package = relative.parts[:2]
+            self.assertEqual(package, name)
+            indexed.setdefault(role, set()).add(name)
+        self.assertEqual(documented, indexed, "docs/catalog.md inventory must match indexed chart names")
+
     def test_chart_metadata_and_schema(self):
         self.assertEqual(set(CHART_PATHS),EXPECTED_NAMES)
         self.assertEqual(len(CHART_PATHS),24)
@@ -30,10 +52,17 @@ class ChartIndex(unittest.TestCase):
     def test_messaging_source_package_is_retired(self):
         self.assertNotIn("messaging", CHART_PATHS)
         self.assertFalse((CHARTS / "capabilities" / "messaging").exists())
-    def test_legacy_root_artifact_directories_are_removed(self):
-        for name in ("catalog", "examples", "integrations", "profiles", "schemas", "values", "vendor"):
+    def test_legacy_root_artifact_directories_are_removed_and_public_examples_are_retained(self):
+        # `examples/` is the plan-authorized public example catalog, not a
+        # legacy artifact directory. Keep rejecting the retired root artifacts.
+        for name in ("catalog", "integrations", "profiles", "schemas", "values", "vendor"):
             with self.subTest(directory=name):
                 self.assertFalse((ROOT / name).exists())
+        examples = ROOT / "examples"
+        self.assertTrue(examples.is_dir())
+        self.assertTrue((examples / "README.md").is_file())
+        self.assertTrue((examples / "01-first-application" / "README.md").is_file())
+        self.assertTrue((examples / "01-first-application" / "values.yaml").is_file())
     def test_dependencies(self):
         graph={name:[] for name in CHART_PATHS}
         local_edges=0
@@ -70,7 +99,7 @@ class ChartIndex(unittest.TestCase):
         root = resolve_chart("telemetry-agent", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.3")
+        self.assertEqual(chart["version"], "0.1.4")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         self.assertNotIn("helpers", schema["properties"])
@@ -79,7 +108,7 @@ class ChartIndex(unittest.TestCase):
         root = resolve_chart("telemetry-agent-standalone", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         lock = read(root / "Chart.lock")
-        self.assertEqual(chart["version"], "0.1.0")
+        self.assertEqual(chart["version"], "0.1.1")
         self.assertEqual(chart["appVersion"], "0.166.0")
         self.assertEqual(
             [(dep["name"], dep["alias"], dep["version"], dep["condition"]) for dep in chart["dependencies"]],
@@ -99,7 +128,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.1")
+        self.assertEqual(chart["version"], "0.1.2")
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
         retained = {
@@ -114,7 +143,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "3.0.2")
+        self.assertEqual(chart["version"], "3.0.3")
         self.assertNotIn("appVersion", chart)
         self.assertNotIn("dependencies", chart)
         self.assertFalse((root / "Chart.lock").exists())
@@ -137,7 +166,7 @@ class ChartIndex(unittest.TestCase):
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.2")
+        self.assertEqual(chart["version"], "0.2.1")
         dependencies = chart.get("dependencies", [])
         self.assertEqual([dep["name"] for dep in dependencies], ["helpers", "gateway-helm"])
         envoy = dependencies[1]
@@ -145,6 +174,7 @@ class ChartIndex(unittest.TestCase):
         self.assertEqual(envoy["version"], "1.10.0")
         self.assertEqual(envoy["alias"], "envoyGateway")
         self.assertEqual(envoy["condition"], "features.envoyGateway.enabled")
+        self.assertEqual(values["envoyGateway"]["nameOverride"], "envoy-gateway")
         lock = read(root / "Chart.lock")
         self.assertEqual(
             [{key: dep[key] for key in ("name", "repository", "version")} for dep in lock["dependencies"]],
@@ -181,12 +211,23 @@ class ChartIndex(unittest.TestCase):
             "labelFilter": "platform.example.org/dns-public=true",
             "domainFilters": [],
         })
+    def test_security_cert_manager_uses_canonical_lowercase_dependency_name(self):
+        root = resolve_chart("security", CHART_PATHS)
+        chart = read(root / "Chart.yaml")
+        values = read(root / "values.yaml")
+        schema = json.loads((root / "values.schema.json").read_text())
+        self.assertEqual(chart["version"], "0.3.0")
+        dependency = chart["dependencies"][0]
+        self.assertEqual(dependency["name"], "cert-manager")
+        self.assertNotIn("alias", dependency)
+        self.assertIn("cert-manager", values)
+        self.assertIn("cert-manager", schema["properties"])
     def test_observability_retains_only_clickstack_backend_with_catalogued_operators(self):
         root = resolve_chart("observability", CHART_PATHS)
         chart = read(root / "Chart.yaml")
         values = read(root / "values.yaml")
         schema = json.loads((root / "values.schema.json").read_text())
-        self.assertEqual(chart["version"], "0.1.1")
+        self.assertEqual(chart["version"], "0.1.2")
         dependencies = chart["dependencies"]
         self.assertEqual([dep["name"] for dep in dependencies], ["clickstack"])
         self.assertEqual(dependencies[0], {

@@ -8,9 +8,9 @@ if ! python3 "$operator_chart/scripts/update-upstream.py" --check; then
 fi
 python3 scripts/sync-common.py
 python3 scripts/version-charts.py --base "${1:-origin/main}"
-bash scripts/build-charts.sh update
+make lock
 python3 scripts/update-gateway-crds.py
 python3 scripts/version-charts.py --base "${1:-origin/main}"
 # If first resolution changed any lock, propagate that change and rebuild parent packages.
-bash scripts/build-charts.sh update
-bash tests/render.sh
+make lock
+python3 tests/render.py

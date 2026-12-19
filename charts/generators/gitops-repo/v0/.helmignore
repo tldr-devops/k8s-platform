@@ -3,3 +3,4 @@
 # negation (prefixed with !). See .gitignore for details.
 .DS_Store
 *.md
+tmpcharts-*/

@@ -2,11 +2,11 @@
 """Render default/individual enabled dependencies and shared delivery contract on all supported minors.
 Fails on any Helm or YAML failure. The fixtures are synthetic, never applied to customer clusters.
 """
-import argparse, copy, json, pathlib, subprocess, sys, tempfile
+import argparse, copy, json, pathlib, re, subprocess, sys, tempfile
 import yaml
 R=pathlib.Path(__file__).resolve().parents[1]; C=R/'charts'; OUT=R/'build/render'
 sys.path.insert(0,str(R/'scripts'))
-from chart_paths import build_index,resolve_chart
+from chart_paths import build_index,platform_lines,resolve_chart
 CHART_PATHS=build_index(C)
 def read(p):return yaml.safe_load(p.read_text())
 def merge_values(base, update):
@@ -17,11 +17,13 @@ def merge_values(base, update):
         else:
             result[key]=copy.deepcopy(value)
     return result
-def render(chart, values, minor, label, crds=False):
+def render(chart, values, minor, label, crds=False, api_versions=(), release_name=None, chart_path=None):
     with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as f:
         yaml.safe_dump(values,f,sort_keys=False); f.flush()
-        cmd=['helm','template',label[:53].rstrip('-.'),str(resolve_chart(chart,CHART_PATHS)),'--namespace','catalog-test','--kube-version',minor+'.0','-f',f.name]
+        selected_chart=pathlib.Path(chart_path) if chart_path else resolve_chart(chart,CHART_PATHS)
+        cmd=['helm','template',release_name or label[:53].rstrip('-.'),str(selected_chart),'--namespace','catalog-test','--kube-version',minor+'.0','-f',f.name]
         if crds:cmd.append('--include-crds')
+        for api_version in api_versions:cmd.extend(['--api-versions',api_version])
         result=subprocess.run(cmd,text=True,capture_output=True,cwd=R)
     if result.returncode: raise RuntimeError(f'{chart} / {minor} / {label}:\n{result.stderr}')
     p=OUT/minor/f'{label}.yaml';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(result.stdout)
@@ -34,6 +36,23 @@ def set_path(obj,path,value):
     keys=path.split('.')
     for key in keys[:-1]:obj=obj.setdefault(key,{})
     obj[keys[-1]]=value
+
+def bundle_release_name(label, chart):
+    candidate=f'{label}-{chart}'
+    if chart=='networking' and len(candidate)>40:
+        # gateway-helm appends `-certgen`; keep its generated Job label <=63 chars.
+        return 'bundle-networking'
+    return candidate
+
+def clear_minor_output(minor, output_root=None):
+    if not re.fullmatch(r'\d+\.\d+',minor):raise ValueError(f'Invalid Kubernetes minor: {minor!r}')
+    output_root=pathlib.Path(output_root or OUT)
+    target=output_root/minor
+    if target.is_symlink() or (target.exists() and target.resolve().parent!=output_root.resolve()):
+        raise ValueError(f'Render output directory escapes configured root: {minor!r}')
+    if target.exists():
+        for path in target.iterdir():
+            if path.suffix in {'.yaml','.yml'} and path.is_file():path.unlink()
 
 def render_bundle(bundle, minor, label):
     """Render chart values independently; a bundle is not a Helm release."""
@@ -51,15 +70,218 @@ def render_bundle(bundle, minor, label):
             # enabled value, unlike the bundle selector stripped above.
             values['enabled'] = True
         values=merge_values({'global':bundle.get('global',{})}, values)
-        docs.extend(render(name, values, minor, label+'-'+name))
+        docs.extend(render(name, values, minor, label+'-'+name,
+                           release_name=bundle_release_name(label,name)))
     return docs
 
+def chart_root_index():
+    roots={}
+    for name, chart_path in CHART_PATHS.items():
+        if name=='platform-apps':
+            for line,line_path in platform_lines(chart_path.parent.parent).items():
+                path=line_path.relative_to(R).as_posix()
+                roots[path]={'name':name,'line':f'{line[0]}/{line[1]}','path':path}
+        else:
+            path=chart_path.relative_to(R).as_posix()
+            roots[path]={'name':name,'line':'','path':path}
+    return roots
+
+def validate_chart_targets(targets):
+    if not isinstance(targets,list) or not targets:
+        raise ValueError('Targeted chart render requires a non-empty chart target array')
+    roots=chart_root_index(); seen=set(); validated=[]
+    for target in targets:
+        if not isinstance(target,dict) or set(target)!={'name','line','path'}:
+            raise ValueError('Invalid targeted chart root')
+        if any(not isinstance(target[key],str) for key in ('name','line','path')):
+            raise ValueError('Targeted chart root fields must be strings')
+        if roots.get(target['path'])!=target or target['path'] in seen:
+            raise ValueError('Targeted chart root is unknown or duplicated')
+        seen.add(target['path']); validated.append(target)
+    return validated
+
+def _render_target_case(target,minor,suffix,values,empty,required=False,crds=True,api_versions=()):
+    line=target['line'].replace('/','-')
+    slug=f"{target['name']}-{line}" if line else target['name']
+    label=f'changed-{slug}-{suffix}'
+    docs=render(target['name'],values,minor,label,crds=crds,api_versions=api_versions,chart_path=R/target['path'])
+    if not docs:
+        if required:raise AssertionError(f'{target["name"]}/{suffix} rendered no resources')
+        empty[label+'.yaml']={'reason':'NoEnabledResourceTemplates'}
+    return docs
+
+def _render_bundle_target(target,bundle,minor,label,empty):
+    name=target['name']
+    if name not in bundle or not isinstance(bundle[name],dict):return
+    values=copy.deepcopy(bundle[name])
+    if not values.pop('enabled',True):return
+    if name=='cloudflared':values['enabled']=True
+    values=merge_values({'global':bundle.get('global',{})},values)
+    # Applications bundle entries are opt-in workload configuration and can be
+    # intentionally empty. Concrete applications fixtures below stay required.
+    required=name!='applications'
+    _render_target_case(target,minor,label,values,empty,required=required)
+
+def render_targeted(charts,minor):
+    """Render exact changed roots, their fixtures, and the strict baseline corpus."""
+    targets=validate_chart_targets(charts)
+    if minor!='1.36':raise ValueError('Scoped strict envtest corpus requires Kubernetes 1.36')
+    clear_minor_output(minor,OUT)
+    empty={}
+    selected_platform=next((R/item['path'] for item in targets if item['name']=='platform-apps'),None)
+    platform_root=selected_platform or CHART_PATHS['platform-apps']
+    preset=read(platform_root/'presets/secure-baseline.yaml')
+    secure_apps_values=merge_values(preset,{
+        'clusters':[{
+            'name':'secure-example','server':'https://argocd.example.invalid',
+            'delivery':{'controller':'argo','namespace':'argocd','project':'demo'},
+        }],
+    })
+    secure_apps=render('platform-apps',secure_apps_values,minor,'secure-baseline-applications',chart_path=platform_root)
+    assert {doc['kind'] for doc in secure_apps}=={'Application'}
+    assert {doc['metadata']['name'] for doc in secure_apps}=={'secure-example-security','secure-example-tenants'}
+
+    security_target=next((item for item in targets if item['name']=='security'),None)
+    tenants_target=next((item for item in targets if item['name']=='tenants'),None)
+    security_root=R/security_target['path'] if security_target else CHART_PATHS['security']
+    tenants_root=R/tenants_target['path'] if tenants_target else CHART_PATHS['tenants']
+    security_api_versions=(
+        'admissionregistration.k8s.io/v1/MutatingAdmissionPolicy',
+        'admissionregistration.k8s.io/v1/MutatingAdmissionPolicyBinding',
+        'node.k8s.io/v1/RuntimeClass',
+    )
+    secure_security=render('security',preset['catalog']['security']['values'],minor,'secure-baseline-security',
+                           api_versions=security_api_versions,chart_path=security_root)
+    secure_tenants=render('tenants',preset['catalog']['tenants']['values'],minor,'secure-baseline-tenants',chart_path=tenants_root)
+    assert has(secure_security,'ValidatingAdmissionPolicy')
+    assert has(secure_security,'MutatingAdmissionPolicy') and has(secure_security,'RuntimeClass')
+    assert has(secure_tenants,'Namespace')
+
+    overrides=read(R/'tests/fixtures/render-overrides.yaml') or {}
+    shared_bundle=read(R/'tests/fixtures/render-bundle.yaml')
+    bundle_files=[R/'tests/fixtures/bundles'/name for name in (
+        'management.yaml','workload.yaml','standalone.yaml','production.yaml','minimal.yaml',
+        'minimal-single-node.yaml','minimal-public-cloudflare.yaml','minimal-delivery-identity.yaml',
+    )]
+    fixture_map={
+        'security':[R/'tests/fixtures/security-admission.yaml'],
+        'tenants':[R/'tests/fixtures/tenants-admission.yaml'],
+        'databases':[R/'tests/fixtures/databases.yaml'],
+        'postgresql':[R/'tests/fixtures/postgresql.yaml'],
+        'kafka':[R/'tests/fixtures/kafka.yaml'],
+        'rabbitmq':[R/'tests/fixtures/rabbitmq.yaml'],
+        'applications':[R/'examples/01-first-application/values.yaml'],
+        'telemetry-agent':[R/'charts/agents/telemetry-agent/v0/examples/collector.yaml'],
+        'telemetry-agent-standalone':[
+            R/'charts/agents/telemetry-agent-standalone/v0/examples/clickstack-values.yaml',
+            R/'charts/agents/telemetry-agent-standalone/v0/examples/victoria-values.yaml',
+            R/'charts/agents/telemetry-agent-standalone/v0/examples/grafana-values.yaml',
+        ],
+    }
+    for target in targets:
+        root=R/target['path']; name=target['name']
+        defaults=read(root/'values.yaml') or {}
+        default_docs=_render_target_case(target,minor,'default',defaults,empty,required=False)
+        if name in {'postgresql','kafka','rabbitmq','telemetry-agent','telemetry-agent-standalone'} and default_docs:
+            raise AssertionError(f'{name} must not create default resources')
+
+        for fixture in fixture_map.get(name,[]):
+            if fixture.is_file():
+                fixture_docs=_render_target_case(target,minor,'fixture-'+fixture.stem,read(fixture),empty,required=True)
+                if name=='applications' and fixture.stem=='values':
+                    deployments=has(fixture_docs,'Deployment'); services=has(fixture_docs,'Service')
+                    assert len(deployments)==1 and len(services)==1
+                    assert deployments[0]['metadata']['name']==services[0]['metadata']['name']
+                    assert re.fullmatch(r'app-[a-z0-9-]+-web-[0-9a-f]{12}', deployments[0]['metadata']['name'])
+
+        bundle_candidates=[('shared',shared_bundle),*((path.stem,read(path)) for path in bundle_files if path.is_file())]
+        for bundle_label,bundle in bundle_candidates:
+            _render_bundle_target(target,bundle,minor,'bundle-'+bundle_label,empty)
+
+        for dependency in read(root/'Chart.yaml').get('dependencies',[]) or []:
+            if dependency.get('repository','').startswith('file://'):continue
+            condition=dependency.get('condition')
+            if not isinstance(condition,str) or not condition:continue
+            alias=dependency.get('alias',dependency['name'])
+            chart_overrides=overrides.get(name,{}) or {}
+            values=copy.deepcopy(chart_overrides.get(alias,{}) or {})
+            set_path(values,condition,True)
+            _render_target_case(target,minor,'dependency-'+alias.lower(),values,empty,required=True,crds=True)
+
+        if name=='secrets':
+            sealed=_render_target_case(target,minor,'strict-sealed-secret',{
+                'sealedSecretResources':{'fixture-authentik':{'namespace':'access','encryptedData':{'AUTHENTIK_SECRET_KEY':'QUJDREVGR0hJSktMTU5PUA=='}}},
+            },empty,required=True)
+            assert len(sealed)==1 and sealed[0]['kind']=='SealedSecret'
+            assert 'annotations' not in sealed[0]['metadata'] and 'data' not in sealed[0]['spec']['template']
+            secret_resources=_render_target_case(target,minor,'secret-provider-resources',{
+                'secretStores':{'fixture-store':{'namespace':'access','spec':{'provider':{'vault':{'server':'https://vault.example.invalid'}}}}},
+                'clusterSecretStores':{'fixture-cluster-store':{'spec':{'provider':{'vault':{'server':'https://vault.example.invalid'}}}}},
+                'externalSecretResources':{'fixture-external-secret':{'namespace':'access','spec':{
+                    'secretStoreRef':{'name':'fixture-store','kind':'SecretStore'},'target':{'name':'fixture-secret'},
+                }}},
+            },empty,required=True)
+            assert {doc['kind'] for doc in secret_resources}=={'SecretStore','ClusterSecretStore','ExternalSecret'}
+
+        if name=='observability':
+            try:render(name,{'features':{'clickstack':{'enabled':True}}},minor,'changed-observability-missing-secrets',chart_path=root)
+            except RuntimeError as error:assert 'ClickStack requires HYPERDX_API_KEY' in str(error),str(error)
+            else:raise AssertionError('ClickStack must reject enabled rendering without private secret values')
+
+    return empty
+
+def render_first_http_corpus(minor):
+    """Include the public HTTP example in the full Kubernetes API corpus."""
+    docs=render(
+        'applications',read(R/'examples/01-first-application/values.yaml'),minor,
+        'first-http-application-api-corpus',
+    )
+    deployments=has(docs,'Deployment'); services=has(docs,'Service')
+    if len(deployments)!=1 or len(services)!=1:
+        raise AssertionError('First HTTP example corpus must contain one Deployment and one Service')
+    return docs
+
+def targeted_unvalidated_inventory(render_dir):
+    known=read(R/'tests/envtest/known-unvalidated.json')
+    present=set()
+    for path in pathlib.Path(render_dir).glob('*.yaml'):
+        for doc in yaml.safe_load_all(path.read_text()):
+            if isinstance(doc,dict) and isinstance(doc.get('apiVersion'),str) and isinstance(doc.get('kind'),str):
+                present.add(f"{doc['apiVersion']}/{doc['kind']}")
+    return {key:known[key] for key in sorted(known) if key in present}
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--minor',action='append');p.add_argument('--quick',action='store_true');a=p.parse_args()
+    global OUT
+    p=argparse.ArgumentParser()
+    p.add_argument('--minor',action='append')
+    p.add_argument('--quick',action='store_true')
+    p.add_argument('--targets-json',help='Render only exact roots from ci-scope.py and focused chart fixtures')
+    p.add_argument('--output-root',help='Render corpus output root (default build/render)')
+    p.add_argument('--known-empty-output',help='Write the exact empty-fixture inventory for targeted strict envtest')
+    p.add_argument('--known-unvalidated-output',help='Write the scoped unvalidated-GVK inventory for targeted strict envtest')
+    a=p.parse_args()
+    if a.output_root:OUT=pathlib.Path(a.output_root)
+    if a.targets_json:
+        if not a.known_empty_output or not a.known_unvalidated_output:
+            raise ValueError('--targets-json requires both strict envtest inventories')
+        minors=a.minor or ['1.36']
+        if minors!=['1.36']:raise ValueError('Targeted strict envtest renders only Kubernetes 1.36')
+        targets=json.loads(a.targets_json)
+        empty=render_targeted(targets,'1.36')
+        empty_path=pathlib.Path(a.known_empty_output);empty_path.parent.mkdir(parents=True,exist_ok=True)
+        empty_path.write_text(json.dumps(empty,sort_keys=True,indent=2)+'\n')
+        unvalidated=targeted_unvalidated_inventory(OUT/'1.36')
+        unvalidated_path=pathlib.Path(a.known_unvalidated_output);unvalidated_path.parent.mkdir(parents=True,exist_ok=True)
+        unvalidated_path.write_text(json.dumps(unvalidated,sort_keys=True,indent=2)+'\n')
+        print(f'Targeted chart renders passed ({len(targets)} roots, strict corpus={OUT/"1.36"})')
+        return
+    if a.known_empty_output or a.known_unvalidated_output:
+        raise ValueError('Scoped envtest inventories are valid only with --targets-json')
     minors=a.minor or [x['kubernetes'] for x in json.loads((R/'ci/matrix.json').read_text())['include']]
     fixture=read(R/'tests/fixtures/render-bundle.yaml')
     overrides=read(R/'tests/fixtures/render-overrides.yaml') or {}
     for minor in minors:
+        clear_minor_output(minor)
         native=render_bundle(fixture,minor,'shared')
         for kind in ['Cluster','Certificate','ExternalSecret','OpenTelemetryCollector','Deployment']:
             assert has(native,kind),f'Native missing {kind}'
@@ -119,6 +341,40 @@ def main():
         assert has(native,'Cluster')[0]['spec']['storage']['storageClass']=='standard'
         assert next(d for d in has(native,'Certificate') if d['metadata']['name']=='example')['spec']['issuerRef']['name']=='example-issuer'
         assert has(native,'ExternalSecret')[0]['spec']['secretStoreRef']['name']=='example-store'
+        if minor == '1.36':
+            render_first_http_corpus(minor)
+            # Render the secure-baseline Applications and their real guardrail
+            # payloads. Application CRDs are explicitly unvalidated if absent.
+            secure_preset=read(resolve_chart('platform-apps',CHART_PATHS)/'presets/secure-baseline.yaml')
+            secure_apps_values=merge_values(secure_preset,{
+                'clusters':[{
+                    'name':'secure-example',
+                    'server':'https://argocd.example.invalid',
+                    'delivery':{'controller':'argo','namespace':'argocd','project':'demo'},
+                }],
+            })
+            secure_apps=render('platform-apps',secure_apps_values,minor,'secure-baseline-applications')
+            assert {doc['kind'] for doc in secure_apps}=={'Application'}
+            assert {doc['metadata']['name'] for doc in secure_apps}=={
+                'secure-example-security','secure-example-tenants',
+            }
+            security_api_versions=(
+                'admissionregistration.k8s.io/v1/MutatingAdmissionPolicy',
+                'admissionregistration.k8s.io/v1/MutatingAdmissionPolicyBinding',
+                'node.k8s.io/v1/RuntimeClass',
+            )
+            secure_security=render(
+                'security',secure_preset['catalog']['security']['values'],minor,
+                'secure-baseline-security',api_versions=security_api_versions,
+            )
+            secure_tenants=render(
+                'tenants',secure_preset['catalog']['tenants']['values'],minor,
+                'secure-baseline-tenants',
+            )
+            assert has(secure_security,'ValidatingAdmissionPolicy')
+            assert has(secure_security,'MutatingAdmissionPolicy')
+            assert has(secure_security,'RuntimeClass')
+            assert has(secure_tenants,'Namespace')
         operator_example=render(
             'telemetry-agent',
             read(resolve_chart('telemetry-agent',CHART_PATHS)/'examples/collector.yaml'),

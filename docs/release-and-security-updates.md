@@ -4,12 +4,54 @@ This architecture-review recommendation describes the checked-in publication pat
 
 ## Current publication path
 
-[Publish one chart (OCI)](../.github/workflows/publish.yaml) is manually dispatched with one chart name. Validation runs only on `refs/heads/main` on `ubuntu-24.04`; the `verify` job has contents/actions read, `preflight` has contents/packages read, and only the final `publish` job has packages write under the GitHub `release` environment. Validation checks for successful `ci.yaml` on the exact `GITHUB_SHA`, checks tracked locks, rebuilds dependencies in strict mode, rechecks locks, and runs quick rendering and Python unit tests. It packages the selected chart once in `verify`; the publisher downloads that exact archive, checks its SHA-256 against the `verify` output, and pushes it without rebuilding. The publish run summary records the archive SHA-256, source commit, chart coordinate, and OCI manifest digest returned by Helm. It does not deploy anything.
+`ci.yaml` compares the exact PR base/head or push before/head revisions. On a
+main push, it calls [the reusable chart publisher](../.github/workflows/chart-publish.yaml)
+in the same workflow run only for affected charts with a new `Chart.yaml` version
+coordinate and only after every applicable check passes. A source change without
+an eligible new coordinate is not published. There is no `workflow_run` release
+trigger. Explicit full and scheduled validation runs do not publish.
+
+The reusable publisher rechecks the exact coordinate, version propagation, and
+tracked locks; it builds locked dependencies and packages once in its verify job.
+The final job downloads that package, verifies its SHA-256, enters the GitHub
+`release` environment, and receives `packages: write`. The registry token is
+exposed only to the final login, exact-tag preflight, and push step. Publication
+records the archive SHA-256, source commit, chart coordinate, and OCI manifest
+digest returned by Helm. It does not deploy anything.
+
+[Manual recovery](../.github/workflows/publish.yaml) requires the run ID and head
+SHA of a completed `Catalog validation` main push whose scope and
+`checks-passed` jobs succeeded; the overall run may have failed at publication.
+It also requires one exact eligible chart and, for `platform-apps`, its `X/Y`
+line. Recovery checks run metadata, current-main ancestry, and the scope artifact
+before checking out old source or installing its dependencies. Pinned Helm is
+installed first. The exact scope is then recomputed and targeted chart renders,
+strict envtest, and applicable chart-specific checks are rerun before the same
+reusable publisher is called. Scope evidence is retained for 30 days; recovery
+fails closed if it is unavailable or expired.
 
 - **Push destination:** `oci://ghcr.io/<lowercase-repository-owner>/k8s-platform`
 - **Chart pull reference:** `oci://ghcr.io/<lowercase-repository-owner>/k8s-platform/<chart-name>` with `--version <Chart.yaml version>`. The version becomes the OCI tag; the package name comes from `Chart.yaml`, which must match the chart directory name for this workflow.
 
-These are workflow definitions, not evidence of hosted enforcement. Referencing `main` and the `release` environment does not establish that branch rules, required checks, environment reviewers, or registry writer restrictions are configured. The version-propagation check in `ci.yaml` runs only for pull requests; push/main CI skips that step, so the exact-SHA success check in this workflow does not by itself prove that version propagation was checked. Verify branch protections and required checks separately. Registry tag immutability is unverified. This workflow serializes its own publishes per chart, but the existence probe is not atomic with the push: writers outside that concurrency group can race, and a failed lookup does not distinguish absence from an auth, network, or registry error.
+These are workflow definitions, not evidence of hosted enforcement. Referencing `main` and the `release` environment does not establish that branch rules, required checks, environment reviewers, or registry writer restrictions are configured. Verify branch protections and required checks separately. Version propagation is checked for applicable PR and push chart scopes and rechecked against the publication base/head. Registry tag immutability and external writer restrictions are unverified.
+
+Automatic and manual publishers share a concurrency group keyed by repository,
+chart name, and version. This is intentionally a canonical **chart + version**
+lock: the OCI tag is the collision boundary, and different `platform-apps`
+lines have different SemVer coordinates. It is not a repository-global lock.
+GitHub Actions concurrency is not a FIFO queue: a group can have one running
+job and one pending job, and a newer pending job can replace an older pending
+job even when `cancel-in-progress` is false. This can supersede a same-coordinate
+retry, but cannot displace a different chart-version coordinate. Re-dispatch the
+exact eligible recovery if a same-coordinate pending run was replaced.
+
+The final job accepts only the pinned Helm exact-tag-not-found response as proof
+that the tag is missing; existing tags and every ambiguous/auth/network/error
+response fail closed. That client-side check is not atomic with the push and
+does not serialize writers outside this workflow. Before relying on
+no-overwrite behavior, restrict package-write access to the protected release
+workflow/environment or enforce registry-side tag immutability. Neither setting
+is verified or changed by this repository patch.
 
 ## Names and versions
 
@@ -78,9 +120,11 @@ host activation and a live pin-driven PR remain unverified.
 Each released coordinate requires a nonempty `## platform-apps X.Y.Z` section in
 `CHANGELOG.md` and the matching deterministic `release-notes/platform-apps/X.Y.Z.md`
 generated by preparation (or refresh after editing a candidate with
-`python3 scripts/platform-release.py --generate-notes`). CI checks the pair and renders all supported lines;
-publication rechecks the generated notes and renders the selected line before
-packaging. Dispatch `chart: platform-apps` and optionally `line: X/Y` from `main`.
+`python3 scripts/platform-release.py --generate-notes`). CI checks the pair and
+renders affected lines; explicit full runs render every line. Manual recovery
+reruns affected line tests, and the publisher rechecks notes and exact
+coordinate eligibility before packaging. Dispatch `chart: platform-apps` and
+the exact `line: X/Y` from `main` for recovery.
 Rollback is consumer-owned: revert to a previously verified exact pin only after
 checking controller ownership, CRD/data compatibility, and security exposure.
 
@@ -104,13 +148,13 @@ The release maintainer prepares the update; the security reviewer handles materi
 1. Record the advisory IDs, check date and coverage, and the exact direct and transitive components affected or newly resolved. Record canonical upstream source, chart name and version, and the selected artifact (OCI manifest or exact archive); for vendored source, record its immutable revision and identify any release binary separately. Compare against authenticated upstream digests or verify a signature or attestation against the expected publisher identity and artifact. If no authoritative digest or verifiable provenance is available, record a strong first-fetch hash and the evidence gap: it can detect later differences, not authenticate the first fetch. Investigate mismatches; do not replace expected hashes silently. A Helm `Chart.lock` records dependency resolution metadata, not hashes of downloaded archives or the images they render.
 2. Check applicable upstream or ecosystem advisories and fixed versions. Render the affected chart and its parents with defaults and representative enabled features and consumer overrides. Inventory actual images, including controllers, init containers, and hooks; resolve their platform-specific digest where relevant. Check the affected component, version, platform, and whether the vulnerable feature or path is present, enabled, or exposed in the effective configuration. Record the rationale for non-applicability, mitigations, or remaining uncertainty. A disabled default does not make an opt-in path safe, and missing advisory coverage is not a clean result. Choose a verified fixed artifact where practical; escalate unresolved applicable high or critical findings rather than treating them as cleared.
 3. Update the versioned chart root (`charts/<domain>/<package>/vN`), affected values and schemas, tests, and docs together. Run `make refresh` on an approved build runner with reviewed inputs. `scripts/version-charts.py` compares against `origin/main` by default, updates local `file://` pins, and applies patch bumps where needed. Review both passes of version propagation and lock resolution, including affected local parents and chart-owned upstream source files. Commit actual Helm-generated `Chart.lock` files with the reviewed changes; do not hand-edit or fabricate locks.
-4. Require strict lock/build checks on the exact SHA intended for release, with committed, unchanged locks and no silent dependency update. Require successful CI for that same SHA, not an earlier PR head or bootstrap run. Check lint, representative render and schema results, and relevant integration/upgrade tests; record what did not run. Resolve/fetch separately from execution where practical, and keep untrusted PR validation away from publication credentials.
+4. Require strict lock/build checks for each changed chart root on the exact SHA intended for release, with committed, unchanged locks and no silent dependency update. Infrastructure-only changes run infrastructure checks rather than every chart suite; mixed changes run both scopes. Require successful CI for that same SHA, not an earlier PR head or bootstrap run. Check lint, chart-specific fixtures, strict envtest, and relevant runtime/upgrade tests; record what did not run. Resolve/fetch separately from execution where practical, and keep untrusted PR validation away from publication credentials.
 
 **Lock verification note:** `scripts/check-locks.sh` verifies that `Chart.lock` files are Git-tracked, nonempty, and unchanged from `HEAD`. Untracked lock files in a working tree do not satisfy this release gate; verify the committed locks on the exact SHA intended for release.
 
 ## Publication and artifact verification
 
-The designated release maintainer coordinates one approved chart at a time. Freeze the reviewed SHA, package version, and dependency inputs; record the release notes, advisory disposition, relevant CI evidence, and affected consumers. Confirm that the tag has not been issued; treat ambiguous lookups as blockers rather than as permission to push. Verify the actual registry writer restrictions and GitHub protections separately before relying on them. Prefer registry-enforced immutability; otherwise restrict writers and serialize approved publication, without treating those measures as registry immutability.
+Review the candidate coordinates and CI evidence for a main push; automatic publication attempts each eligible coordinate after its checks pass, while manual recovery handles one exact coordinate at a time. Freeze the reviewed SHA, package version, and dependency inputs; record the release notes, advisory disposition, relevant CI evidence, and affected consumers. Confirm that the tag has not been issued; treat ambiguous lookups as blockers rather than as permission to push. Verify the actual registry writer restrictions and GitHub protections separately before relying on them. Prefer registry-enforced immutability; otherwise restrict external writers and use the shared chart-version concurrency lock, without treating either measure as registry immutability.
 
 **Implemented package and digest evidence:** the workflow packages once from the validated SHA, transfers that package as a workflow artifact, verifies the artifact transfer digest, and separately checks the downloaded package's SHA-256 against the value emitted by `verify`. After the push, it records the archive SHA-256 and the OCI manifest digest returned by Helm in the run summary. The artifact file itself is retained for one day; longer retention follows repository Actions settings. The workflow does not independently pull the published chart back to verify the tag, emit or verify provenance/attestation, or establish registry tag immutability. Exact-SHA CI and the package checksum do not prove that the registry tag remains bound to that manifest indefinitely.
 

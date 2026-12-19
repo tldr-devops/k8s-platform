@@ -36,7 +36,11 @@ spec:
 {{- end }}
     - expression: 'object.spec.containers.all(c, has(c.resources) && has(c.resources.requests) && "cpu" in c.resources.requests && "memory" in c.resources.requests && has(c.resources.limits) && "cpu" in c.resources.limits && "memory" in c.resources.limits) && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.resources) && has(c.resources.requests) && "cpu" in c.resources.requests && "memory" in c.resources.requests && has(c.resources.limits) && "cpu" in c.resources.limits && "memory" in c.resources.limits))'
       message: Regular and init containers require CPU and memory requests and limits.
+{{- if $security.userNamespaces.enabled }}
+    - expression: 'has(object.spec.hostUsers) && object.spec.hostUsers == false'
+{{- else }}
     - expression: {{ printf "!(%q in namespaceObject.metadata.labels) || namespaceObject.metadata.labels[%q] != 'required' || (has(object.spec.hostUsers) && object.spec.hostUsers == false)" (printf "%s/user-namespaces" $prefix) (printf "%s/user-namespaces" $prefix) | quote }}
+{{- end }}
       message: This namespace requires hostUsers false; verify node/runtime/volume compatibility first.
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -90,8 +94,10 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     namespaceSelector:
-      matchLabels:
-        {{ $prefix }}/security-profile: workload
+      matchExpressions:
+        - key: {{ $prefix }}/security-profile
+          operator: In
+          values: [workload, infrastructure]
     resourceRules:
       - apiGroups: [gateway.networking.k8s.io]
         apiVersions: [v1]

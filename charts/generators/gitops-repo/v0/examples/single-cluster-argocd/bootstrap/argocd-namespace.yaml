@@ -1,0 +1,18 @@
+# One-time, externally owned bootstrap namespace. Do not add this Namespace to
+# the tenants chart or an Argo Application; native Helm installs Argo here but
+# does not manage the Namespace object.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    platform.example.org/security-profile: infrastructure
+    platform.example.org/environment: production
+    platform.example.org/gateway-private: "true"
+    platform.example.org/gateway-public: "false"
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: v1.36
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/warn-version: v1.36
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/audit-version: v1.36

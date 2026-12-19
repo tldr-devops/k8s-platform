@@ -1,8 +1,60 @@
 # Common settings and defaults
 
-The build-time source of the shared contract is `scripts/contracts/global.values.yaml`; its types are in `scripts/contracts/global.schema.json`. `scripts/sync-common.py` copies them into the owning charts. At install time, normal Helm values apply: no separate generator, controller, or Python runtime is needed.
+The canonical global defaults are packaged in `charts/generators/gitops-repo/v0/values.yaml`; the full JSON Schema is the `definitions.globalContract` entry in that chart's `values.schema.json`. `scripts/sync-common.py` projects this source into the `platform-apps` resolver and each standalone chart that consumes shared values, including fields read through the local helper library. Standalone defaults contain only consumed fields; charts with no global reads carry no populated global defaults, retaining an empty default or a schema-only open input where the legacy chart supported one. Their schemas accept additional incoming global fields so existing values files remain valid, but those unrecognized fields are not added as defaults or projected by the `platform-apps` adapter. Only `gitops-repo` and `platform-apps` retain the complete contract. `operators/rabbitmq-operator` has no global defaults or template reads and accepts an empty compatibility-only global object in its schema; `crds/gateway-crds` has no global block. At workload install time, normal Helm values apply: no custom deployment CLI/controller or Python runtime is needed.
 
-Standalone charts remain independently configurable and do not install one another. There is no repository-wide release profile; pass each chart its own values and applicable `global` settings. The consumer's final values are applied last. Between independent releases, global values are not passed automatically: the GitOps adapter can copy explicitly supplied values into each release.
+Standalone charts remain independently configurable and do not install one another. There is no repository-wide workload release profile; pass each chart its own values and applicable `global` settings. Between independent releases, global values are not passed automatically. The `platform-apps` composition is a scoped exception: its shared resolver merges cluster `global`, namespace and unit overlays, then explicitly opted-in component adapters. External charts receive no common globals unless they already appear in that application's explicit `values`.
+
+## Platform-apps shared-default layers
+
+For enabled bundles, the GitOps-repo generator writes an editable
+`platform-apps-defaults.yaml` from the canonical defaults. The chart receives
+these layers in order:
+
+1. `platform-apps` chart defaults (the canonical baseline);
+2. cluster `global` from the generated values file;
+3. `namespaceDefaults.<namespace>` as a sparse object matching the global schema;
+4. `unitDefaults.<application-name>` using the same sparse object contract;
+5. the component's explicit platform-default adapter, followed by existing `app.values` at highest priority.
+
+For global fields, later supplied scalar values override earlier ones and nested
+objects merge recursively; omitted fields inherit. Lists replace earlier lists
+(an explicit empty list clears them). Empty objects ordinarily contribute no
+keys; the scheduling exception is deliberate: non-empty `nodeSelector` maps
+merge by key, while `nodeSelector: {}` clears inherited selector keys.
+`tolerations` lists replace earlier lists, including explicit `[]` to clear.
+Application-level `global` participates at highest global-overlay priority;
+existing `app.values` remains the highest-priority component-values input after
+the adapter projection. These rules apply only to the scoped `platform-apps`
+resolver, not ordinary Helm value merging in standalone releases.
+Applications without an explicit telemetry adapter receive no
+cluster/namespace/unit global projection; their existing `values` remain intact.
+
+## Versioned platform-default adapter registry
+
+Registry contract version: `1` (the `platformDefaults` values are the stable IDs;
+chart paths are exact source identities, not inferred from chart names).
+
+| Adapter ID | Component / supported chart API | Inputs projected | Ignored | Priority and boundaries |
+|---|---|---|---|---|
+| `telemetry-agent` | `charts/agents/telemetry-agent/v0` | `global.clusterName`, `global.environment`, telemetry endpoint and Secret *references*, global scheduling selector/tolerations into `cluster` | Other global fields; no secret values | Namespace → unit → app globals resolve first; explicit app values override projection. Legacy top-level `nodeSelector` remains supported. |
+| `telemetry-agent-standalone` | `charts/agents/telemetry-agent-standalone/v0` | `global.clusterName`, `global.environment`, global scheduling selector/tolerations into `gateway` | Other global fields | Same precedence and app-values override; standalone component API is not conflated with the operator chart. |
+| `applications` | `charts/capabilities/applications/v0` | `global.clusterName`, `global.environment`, `global.platform.security`, and `global.platform.scheduling` | Other global fields, including telemetry and credentials | Same precedence and app-values override. Only this exact in-repository Git Helm path is accepted; native workload spec stays caller-owned. |
+
+All three adapters are opt-in. The adapter/source pair is validated; unknown IDs
+are rejected by the schema and no adapter is selected by chart-name guessing.
+Shared credentials are never projected: telemetry Secret names/keys are
+references only. Third-party/external charts receive no common `global` unless
+the user explicitly includes it in `app.values`. Additional component adapters
+remain unregistered until their source identity, API projection, precedence,
+ignored fields and tests are established.
+
+Argo bundles reference the generated file as a second Git value source and track
+the explicitly configured `repository.branch`; the pinned chart source remains
+independent. Flux bundles use Kustomize `configMapGenerator` and
+`HelmRelease.spec.valuesFrom` for that same file. Editing and committing the
+cluster values is therefore part of the controller's source tree, not an inert
+generated artifact. The root Argo Application or Flux Kustomization must track
+the branch containing the edit.
 
 ## What is really inherited
 

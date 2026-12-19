@@ -9,6 +9,10 @@
 {{- $_ := set $labels (printf "%s/environment" $prefix) $.Values.global.environment }}
 {{- $_ := set $labels (printf "%s/gateway-private" $prefix) (ternary "true" "false" (get $tenant "gatewayPrivate" | toString | ne "false")) }}
 {{- $_ := set $labels (printf "%s/gateway-public" $prefix) (ternary "true" "false" (default false $tenant.gatewayPublic)) }}
+{{- $sandboxLabel := printf "%s/sandbox-runtime" $prefix -}}
+{{- $customLabels := default (dict) (get $tenant "labels") -}}
+{{- if hasKey $customLabels $sandboxLabel }}{{ fail (printf "tenant %s must use sandboxed:true instead of setting reserved label %s" $name $sandboxLabel) }}{{- end }}
+{{- if $tenant.sandboxed }}{{- $_ := set $labels $sandboxLabel "gvisor" }}{{- end }}
 {{- $userns := $p.security.userNamespaces.enabled }}
 {{- if hasKey $tenant "userNamespaces" }}{{- $userns = $tenant.userNamespaces }}{{- end }}
 {{- $_ := set $labels (printf "%s/user-namespaces" $prefix) (ternary "required" "disabled" $userns) }}

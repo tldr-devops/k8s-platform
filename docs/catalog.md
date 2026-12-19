@@ -9,7 +9,7 @@ subcharts and chart-owned source bundles are not package roots.
 | Domain | Packages |
 | --- | --- |
 | `capabilities` | access, applications, autoscaling, backup, databases, delivery, networking, object-storage, observability, secrets, security, storage, tenants |
-| `agents` | telemetry-agent |
+| `agents` | telemetry-agent, telemetry-agent-standalone |
 | `crds` | gateway-crds |
 | `instances` | kafka, postgresql, rabbitmq |
 | `integrations` | cloudflared |
@@ -44,7 +44,7 @@ operator remain independent roots, while NATS and Strimzi stay in the disabled
 
 For retained wrappers with a verified primary application, the initial migrated
 chart version is `MAJOR.0.0` and the path uses `vMAJOR`. For example, `delivery`
-is at `v3` / `3.0.2` because its Argo CD identity integration targets Argo CD
+is at `v3` / `3.0.3` because its Argo CD identity integration targets Argo CD
 runtime `v3.6.2`, while the upstream `argo-cd` Helm chart remains at `10.18.2`.
 Multi-provider capabilities without one primary runtime retain their own chart streams.
 

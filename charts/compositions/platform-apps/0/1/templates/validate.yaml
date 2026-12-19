@@ -91,12 +91,10 @@
   {{- fail "enabled platform-apps chart requires at least one cluster" -}}
 {{- end -}}
 {{- range $recipeName, $recipe := .Values.catalog -}}
-  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
+  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) (and (eq $.Values.preset "secure-baseline") (or (eq $recipeName "security") (eq $recipeName "tenants"))) -}}
   {{- if $recipeEnabled -}}
     {{- $source := $recipe.source -}}
-    {{- $valkeyCheck := false -}}
     {{- $authentikCheck := false -}}
-    {{- $externalDnsCheck := false -}}
     {{- $tailscaleCheck := false -}}
     {{- if eq $source.type "git-helm" -}}
       {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
@@ -116,14 +114,8 @@
         {{- fail "repository URLs must not embed credentials; configure controller-managed source access" -}}
       {{- end -}}
       {{- /* Recognize the named HTTP chart identity regardless of repository URL; other chart identities are not recognized. */ -}}
-      {{- if eq $source.chart "valkey" -}}
-        {{- $valkeyCheck = true -}}
-      {{- end -}}
       {{- if eq $source.chart "authentik" -}}
         {{- $authentikCheck = true -}}
-      {{- end -}}
-      {{- if eq $source.chart "external-dns" -}}
-        {{- $externalDnsCheck = true -}}
       {{- end -}}
       {{- if eq $source.chart "tailscale-operator" -}}
         {{- $tailscaleCheck = true -}}
@@ -134,14 +126,8 @@
     {{- if and (eq $recipeName "otelCollectorHelmDaemonSet") (ne $recipe.values.mode "daemonset") -}}
       {{- fail "catalog.otelCollectorHelmDaemonSet.values.mode must remain daemonset" -}}
     {{- end -}}
-    {{- if $valkeyCheck -}}
-      {{- include "platformApps.valkey" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName) "global" $.Values.global) -}}
-    {{- end -}}
     {{- if $authentikCheck -}}
       {{- include "platformApps.authentik" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName)) -}}
-    {{- end -}}
-    {{- if $externalDnsCheck -}}
-      {{- include "platformApps.externalDns" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName) "global" $.Values.global) -}}
     {{- end -}}
     {{- if $tailscaleCheck -}}
       {{- include "platformApps.tailscale" (dict "values" $recipe.values "label" (printf "catalog.%s" $recipeName)) -}}
@@ -174,7 +160,7 @@
   {{- range $recipeName, $recipe := $.Values.catalog -}}
     {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
     {{- if $recipeEnabled -}}
-      {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values) -}}
+      {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values "platformDefaults" (default "" $recipe.platformDefaults) "validationLabel" (printf "catalog.%s" $recipeName)) -}}
     {{- end -}}
   {{- end -}}
   {{- $appNames := dict -}}
@@ -196,6 +182,22 @@
     {{- end -}}
     {{- $_ := set $resourceNames $resourceName true -}}
     {{- $source := $app.source -}}
+    {{- $resolved := include "platformApps.resolvedApplication" (dict "root" $ "cluster" $cluster "app" $app) | fromYaml -}}
+    {{- $appLabel := default (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex) $app.validationLabel -}}
+    {{- $adapter := default "" $app.platformDefaults -}}
+    {{- if $adapter -}}
+      {{- $expectedPath := "" -}}
+      {{- if eq $adapter "telemetry-agent" -}}
+        {{- $expectedPath = "charts/agents/telemetry-agent/v0" -}}
+        {{- else if eq $adapter "telemetry-agent-standalone" -}}
+          {{- $expectedPath = "charts/agents/telemetry-agent-standalone/v0" -}}
+        {{- else if eq $adapter "applications" -}}
+          {{- $expectedPath = "charts/capabilities/applications/v0" -}}
+        {{- end -}}
+      {{- if or (ne $source.type "git-helm") (ne $source.path $expectedPath) -}}
+        {{- fail (printf "clusters[%d].applications[%d].platformDefaults %s requires the matching Git Helm chart path %s" $clusterIndex $appIndex $adapter $expectedPath) -}}
+      {{- end -}}
+    {{- end -}}
     {{- if or (eq $source.type "git") (eq $source.type "git-helm") -}}
     {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
         {{- fail (printf "clusters[%d].applications[%d] Git source requires url, path, and a 40- or 64-character lowercase commit SHA revision" $clusterIndex $appIndex) -}}
@@ -219,16 +221,16 @@
         {{- end -}}
         {{- /* Recognize the named HTTP chart identity regardless of repository URL; other chart identities are not recognized. */ -}}
         {{- if eq $source.chart "valkey" -}}
-          {{- include "platformApps.valkey" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex) "global" $.Values.global) -}}
+          {{- include "platformApps.valkey" (dict "values" $resolved.values "label" $appLabel "global" $resolved.global) -}}
         {{- end -}}
         {{- if eq $source.chart "authentik" -}}
-          {{- include "platformApps.authentik" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex)) -}}
+          {{- include "platformApps.authentik" (dict "values" $resolved.values "label" $appLabel) -}}
         {{- end -}}
         {{- if eq $source.chart "external-dns" -}}
-          {{- include "platformApps.externalDns" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex) "global" $.Values.global) -}}
+          {{- include "platformApps.externalDns" (dict "values" $resolved.values "label" $appLabel "global" $resolved.global) -}}
         {{- end -}}
         {{- if eq $source.chart "tailscale-operator" -}}
-          {{- include "platformApps.tailscale" (dict "values" $app.values "label" (printf "clusters[%d].applications[%d]" $clusterIndex $appIndex)) -}}
+          {{- include "platformApps.tailscale" (dict "values" $resolved.values "label" $appLabel) -}}
         {{- end -}}
       {{- else if eq $source.repositoryType "oci" -}}
         {{- if or (not $source.url) (not (regexMatch "^sha256:[0-9a-f]{64}$" $source.digest)) -}}

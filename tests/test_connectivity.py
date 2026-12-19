@@ -151,7 +151,10 @@ class ConnectivityRenderTests(unittest.TestCase):
         common = values["global"]["platform"]
         common["availability"] = {"replicas": 1, "mode": "singleNode", "pdb": {"enabled": False}}
         common["scheduling"] = {
-            "nodeSelector": {"platform.example.org/node-pool": "services"},
+            "nodeSelector": {
+                "platform.example.org/node-pool": "services",
+                "platform.example.org/runtime": "gvisor",
+            },
             "tolerations": [{"key": "dedicated", "operator": "Equal", "value": "services", "effect": "NoSchedule"}],
             "priorityClassName": "platform-services",
             "runtimeClassName": "runsc",
@@ -166,6 +169,7 @@ class ConnectivityRenderTests(unittest.TestCase):
         self.assertEqual(deployment["spec"]["replicas"], 1)
         self.assertFalse(any(d["kind"] == "PodDisruptionBudget" for d in docs))
         self.assertEqual(pod["nodeSelector"]["platform.example.org/node-pool"], "services")
+        self.assertEqual(pod["nodeSelector"]["platform.example.org/runtime"], "gvisor")
         self.assertEqual(pod["tolerations"], common["scheduling"]["tolerations"])
         self.assertEqual(pod["imagePullSecrets"], [{"name": "registry-auth"}])
         self.assertEqual(pod["runtimeClassName"], "runsc")

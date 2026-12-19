@@ -1,0 +1,31 @@
+# Stage 3. Synthetic local source pin and StorageClass are render-only inputs.
+# The ObjectStore and its credential remain externally owned; this chart only
+# references the pre-existing authentik-backups object.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        postgresql:
+          enabled: true
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 89abcdef0123456789abcdef0123456789abcdef
+          values:
+            enabled: true
+            global:
+              clusterName: secure-example
+              environment: production
+              storageClass: example-only
+            services:
+              postgresql:
+                authentik-db:
+                  namespace: access
+                  instances: 3
+                  database: authentik
+                  owner: authentik
+                  storage: 20Gi
+                  synchronousReplicas: 1
+                  backup:
+                    enabled: true
+                    existingObjectStore: authentik-backups
+                    schedule: "0 0 2 * * *"

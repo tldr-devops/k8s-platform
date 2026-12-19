@@ -2,27 +2,70 @@
 """Exercise a disposable CloudNativePG cluster, including committed data failover."""
 import argparse
 import json
+import os
+from pathlib import Path
+import re
 import subprocess
 import time
+
+
+CLUSTER_PREFIX = 'platform-ci'
+CONTEXT = 'kind-platform-ci'
+NAMESPACE = 'platform-ci-data'
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', required=True)
-    parser.add_argument('--namespace', default='platform-ci-data')
-    parser.add_argument('--cluster', default='ci-postgres')
+    parser.add_argument('--kubeconfig', required=True)
+    parser.add_argument('--run-id', required=True)
+    parser.add_argument('--matrix-id', required=True)
+    parser.add_argument('--owner-marker', required=True)
     parser.add_argument('--check-only', action='store_true')
     args = parser.parse_args()
-    if args.context != 'kind-platform-ci':
-        parser.error('Destructive test is restricted to the disposable kind-platform-ci context')
-    prefix = ['kubectl', '--context', args.context, '-n', args.namespace]
+    expected_run_id = f"{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')}"
+    matrix_version = os.environ.get('CI_MATRIX_VERSION', '')
+    expected_matrix_id = matrix_version.replace('.', '-')
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or args.run_id != expected_run_id
+            or os.environ.get('CI_RUN_ID') != args.run_id
+            or not re.fullmatch(r'[0-9]+-[0-9]+', args.run_id)
+            or args.matrix_id != expected_matrix_id
+            or os.environ.get('CI_MATRIX_ID') != args.matrix_id
+            or not re.fullmatch(r'[0-9]+\.[0-9]+', matrix_version)):
+        parser.error('Failover smoke test requires the current GitHub Actions run identity')
+    target_id = f'{args.run_id}-{args.matrix_id}'
+    cluster_name = f'{CLUSTER_PREFIX}-{target_id}'
+    runner_temp = Path(os.environ.get('RUNNER_TEMP', ''))
+    kubeconfig = Path(args.kubeconfig)
+    expected_kubeconfig = runner_temp / f'{cluster_name}.kubeconfig'
+    if (args.context != CONTEXT or os.environ.get('CI_CONTEXT') != CONTEXT
+            or os.environ.get('CI_TARGET_ID') != target_id
+            or os.environ.get('CI_CLUSTER_NAME') != cluster_name
+            or not runner_temp.is_absolute() or kubeconfig.is_symlink()
+            or not kubeconfig.is_file() or kubeconfig.resolve(strict=True) != expected_kubeconfig.resolve()):
+        parser.error('Failover smoke test requires the dedicated run-scoped kubeconfig and context')
+    if Path(os.environ.get('KUBECONFIG', '')) != kubeconfig:
+        parser.error('Failover smoke test must use the dedicated job kubeconfig')
+    owner_marker = Path(args.owner_marker)
+    expected_owner_marker = runner_temp / f'{cluster_name}.owner'
+    try:
+        marker_valid = (
+            not owner_marker.is_symlink()
+            and owner_marker.resolve(strict=True) == expected_owner_marker.resolve()
+            and owner_marker.read_text(encoding='utf-8').splitlines() == [target_id, cluster_name, 'owned']
+        )
+    except OSError:
+        marker_valid = False
+    if not marker_valid:
+        parser.error('Failover smoke test requires the job-owned cluster marker')
+    prefix = ['kubectl', '--kubeconfig', str(kubeconfig), '--context', CONTEXT, '-n', NAMESPACE]
 
     def kubectl(*command, check=True):
         return subprocess.run(prefix + list(command), text=True, capture_output=True,
                               timeout=45, check=check)
 
     def primary():
-        result = kubectl('get', 'cluster.postgresql.cnpg.io', args.cluster, '-o', 'json', check=False)
+        result = kubectl('get', 'cluster.postgresql.cnpg.io', 'ci-postgres', '-o', 'json', check=False)
         if result.returncode:
             return ''
         return json.loads(result.stdout).get('status', {}).get('currentPrimary', '')

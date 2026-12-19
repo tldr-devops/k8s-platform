@@ -1,0 +1,11 @@
+# Stage 2 after secure-baseline. Exact versions are the existing pinned
+# platform-apps catalog recipes. Wait for both controller deployments and CRDs.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        # This subtree is copied from presets/minimal-authentik-database-controllers.yaml.
+        cloudnativePg:
+          enabled: true
+        barmanCloud:
+          enabled: true

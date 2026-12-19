@@ -37,7 +37,7 @@ new release alone does not delete them. See the tenants chart README.
 | Workload default | Effective behavior |
 | --- | --- |
 | PSA `restricted`, version `v1.34` | Restricts privileged containers, host namespaces/paths, capabilities and seccomp. All enforce/warn/audit versions are pinned. |
-| `security.baseline.enabled: false` | No admission policy on a bare catalog install; minimal profile explicitly enables it. |
+| `security.baseline.enabled: false` | No admission policy on a bare chart install; the `secure-workloads.yaml` overlay explicitly enables it. |
 | Baseline actions `[Deny, Audit]` | Fail closed for selected workload namespaces; other namespaces are not selected. |
 | Non-root | Explicitly validated even when user namespaces relax PSA's non-root checks. |
 | Read-only root filesystem | Required for regular, init and ephemeral containers; use named writable volumes. |
@@ -47,7 +47,7 @@ new release alone does not delete them. See the tenants chart README.
 | Intra-namespace traffic | Denied until `allowIntraNamespace: true` or explicit rules are provided. |
 | External exposure | ClusterIP with local Pod selectors only; no ExternalName, externalIPs, NodePort, LoadBalancer or Tailscale Service annotations. |
 | Routes | Only named platform Gateways permitted by namespace labels; local Service backendRefs; no request mirroring. |
-| User namespaces | Off until compatibility is verified. Enabling global or tenant `userNamespaces` requires Pod `hostUsers:false`; no hidden mutation. |
+| User namespaces | Opt-in only. The secure overlay enables cluster-wide Pod CREATE defaulting to `hostUsers:false` through stable MutatingAdmissionPolicy v1; the matching VAP fails closed in every namespace, including `kube-*`. No namespaces are excluded. It requires Kubernetes >=1.36 and both served policy GVKs. |
 
 ## Effective scope of the minimal profile
 
@@ -65,8 +65,9 @@ harden every controller in the cluster.
 
 PSA `restricted` alone does not enforce a read-only root filesystem, disable token
 mounts or impose resource budgets. Shared `global.platform.security` values are a
-configuration contract: downstream components need their documented explicit mapping.
-They do not rewrite every third-party Pod. Namespace classification and labels must
+configuration contract: first-party `applications` and `cloudflared` templates map
+the opt-in user-namespace setting, but independent upstream chart releases do not
+inherit it automatically. Namespace classification and labels must
 be created before the dependent Pods/routes. For an existing namespace, review
 resource ownership before enrolling it; do not automatically take over a Kubernetes
 or another release's ServiceAccount.
@@ -87,6 +88,10 @@ remain component-specific; retained PVCs are not backups.
 `gateway-public=false` is explicit. Gateway `allowedRoutes` and the admission
 baseline both check these platform-owned labels. Infrastructure namespaces default
 to neither gateway and opt in individually, for example Authentik and Argo CD.
+The networking release's
+[`private-only.yaml`](../charts/capabilities/networking/v0/examples/private-only.yaml)
+also explicitly disables the public Gateway; apply it only after the selected
+Gateway API and Cilium CRDs/controllers are ready.
 The tenant developer Role can read HTTPRoutes but cannot create or modify them.
 Route auth configuration, Gateways, ReferenceGrants, EndpointSlices, NetworkPolicies,
 Namespaces, RBAC and ServiceAccounts remain platform-owned.
@@ -127,14 +132,68 @@ Cilium/host/cloud configuration and verify actual dataplane behavior.
 
 ## User namespaces and sandboxing
 
-The baseline uses stable `ValidatingAdmissionPolicy` v1 and is compatible with the
-catalog's Kubernetes 1.34–1.36 API range. `hostUsers:false` is explicit in workload
-Pod templates. User namespaces are stable in Kubernetes 1.36, but still need Linux,
-CRI/OCI runtime and idmapped-volume support. A successful API admission does not
-prove that the kubelet can start the Pod. Validate the specific runtime and StorageClass
-before setting `global.platform.security.userNamespaces.enabled:true`.
-Sandbox runtimes such as gVisor/Kata additionally need an installed RuntimeClass;
-a configured name alone does not install or test that runtime.
+Common chart values keep `global.platform.security.userNamespaces.enabled:false`
+for compatibility. The secure GitOps stage opts in the security and tenant
+releases with
+[`charts/capabilities/security/v0/examples/secure-workloads.yaml`](../charts/capabilities/security/v0/examples/secure-workloads.yaml)
+and
+[`charts/capabilities/tenants/v0/examples/secure-workloads.yaml`](../charts/capabilities/tenants/v0/examples/secure-workloads.yaml).
+On Kubernetes >=1.36, the security chart renders a stable
+`MutatingAdmissionPolicy`/Binding that writes `spec.hostUsers:false` for every
+new Pod in every namespace, including `kube-system`, `kube-public` and
+`kube-node-lease`. It deliberately normalizes an explicit `true` to `false` as
+well as defaulting an omitted field. A matching `ValidatingAdmissionPolicy`
+with `failurePolicy: Fail` denies any non-false Pod if the mutation cannot be
+applied. There is no namespace exclusion, API fallback or runtime fallback. Older
+Kubernetes or a cluster that does not serve both
+`admissionregistration.k8s.io/v1/MutatingAdmissionPolicy` GVKs fails render.
+The mutation applies to Pod CREATE only; it does not rewrite existing Pods.
+
+This cluster-wide change can break CNI/CSI, host-network, privileged or
+host-mount system workloads and any upstream chart that cannot run with a user
+namespace. The repository has no target cluster or namespace inventory, so no
+system compatibility is claimed. In particular, Argo CD and Authentik Pods are
+also mutated; they are not exempted by their infrastructure labels. Before
+enabling this overlay, audit every node/system namespace and validate runtime,
+kernel, CRI and storage compatibility.
+
+If the admission default causes system recovery failures, use the authorized
+out-of-band cluster owner to disable `hostUsersDefaulting.enabled` and
+`global.platform.security.userNamespaces.enabled` in the security release and
+each affected first-party workload release, then reconcile the security release
+to remove the MAPI/VAP. If GitOps cannot reconcile, use its already-authorized
+native Helm/bootstrap owner out-of-band. Existing Pods are not mutated
+retroactively; recreate affected Pods under restored values. This rollback
+procedure is documentation only and was not executed.
+
+The baseline Pod and Service VAPs select workload namespaces; the HTTPRoute VAP
+also selects explicitly labelled infrastructure namespaces so Authentik and Argo
+routes receive the same gateway permission check. The `applications` chart explicitly sets `hostUsers:false`
+on its Job/CronJob/StatefulSet PodSpecs when opted in; Cloudflared has the same
+mapping. Third-party Helm values are not rewritten, but their created Pods are
+still subject to the cluster-wide admission mutation and validation.
+
+`tenants.foundation.tenants.<name>.sandboxed:true` labels only that namespace
+`<prefix>/sandbox-runtime=gvisor`. With `security.sandbox.enabled:true`, the
+security chart creates a `node.k8s.io/v1` `RuntimeClass` named `runsc`, handler
+`runsc`, scheduled only onto nodes labelled
+`platform.example.org/runtime=gvisor`, plus a VAP that requires
+`spec.runtimeClassName: runsc` only in sandbox namespaces. Other tenant
+namespaces are not required to use gVisor. The RuntimeClass is an offline API
+configuration object; it does not install gVisor on nodes. If the class/handler
+or a labelled node is missing, there is no default-runtime fallback. The
+render-only Pod values are in
+[`charts/capabilities/applications/v0/examples/gvisor-sandbox.yaml`](../charts/capabilities/applications/v0/examples/gvisor-sandbox.yaml).
+
+The pinned k0s/Ubuntu provisioning example is
+[`gvisor-runsc-k0s.md`](gvisor-runsc-k0s.md). Its host target is a narrow example,
+not evidence that the repository's actual workers use that OS or k0s build.
+
+Stable API support is not proof of node support. Verify the Linux kernel,
+container runtime, user-namespace configuration, every CSI/volume type and
+ownership path, backups and recovery with actual workloads before opt-in. The
+RuntimeClass's scheduling selector is not evidence that any node has gVisor
+installed; this repository performs no host installation or live readiness test.
 
 ## Tests and rollout
 

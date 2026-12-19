@@ -1,0 +1,31 @@
+{
+  "hostTarget": {
+    "distribution": "Ubuntu",
+    "release": "24.04 LTS",
+    "architecture": "amd64",
+    "status": "narrow example target; the repository does not qualify production worker nodes"
+  },
+  "k0s": {
+    "version": "v1.36.6+k0s.0",
+    "containerdMajor": 2,
+    "runtimeConfigVersion": 3
+  },
+  "runtime": {
+    "project": "google/gvisor",
+    "release": "release-20261207.4",
+    "version": "20261207.4",
+    "publishedAt": "2026-12-12T00:07:56Z",
+    "asset": "gvisor-x86_64.tar.bz2",
+    "url": "https://github.com/google/gvisor/releases/download/release-20261207.4/gvisor-x86_64.tar.bz2",
+    "sha256": "f157f9b3e4d3697e66fa94fec803355471de95640a7588a4657b300a8bd89556",
+    "sha256ManifestUrl": "https://github.com/google/gvisor/releases/download/release-20261207.4/SHA256SUMS",
+    "sha256ManifestSha256": "22c9f11e571eaca5a87a0ccf7c24c526a4fd0352b9388630ff8f69a01f7d1c41"
+  },
+  "runtimeClass": {
+    "name": "runsc",
+    "handler": "runsc",
+    "nodeSelector": {
+      "platform.example.org/runtime": "gvisor"
+    }
+  }
+}

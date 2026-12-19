@@ -1,0 +1,16 @@
+{{- $userNamespaces := .Values.global.platform.security.userNamespaces.enabled -}}
+{{- if and $userNamespaces (not (semverCompare ">=1.36.0" .Capabilities.KubeVersion.Version)) -}}
+  {{- fail "global.platform.security.userNamespaces.enabled requires Kubernetes >=1.36.0, where hostUsers is stable; no compatibility fallback is rendered" -}}
+{{- end -}}
+{{- range $name, $tenant := .Values.foundation.tenants -}}
+  {{- $tenantUserNamespaces := $userNamespaces -}}
+  {{- if hasKey $tenant "userNamespaces" -}}
+    {{- $tenantUserNamespaces = $tenant.userNamespaces -}}
+  {{- end -}}
+  {{- if and $userNamespaces (not $tenantUserNamespaces) -}}
+    {{- fail (printf "tenant %s cannot disable user namespaces while the global workload baseline is enabled; use a reviewed infrastructure namespace for narrowly scoped platform exceptions" $name) -}}
+  {{- end -}}
+  {{- if and $tenantUserNamespaces (not (semverCompare ">=1.36.0" $.Capabilities.KubeVersion.Version)) -}}
+    {{- fail (printf "tenant %s requires Kubernetes >=1.36.0 for stable hostUsers support; no compatibility fallback is rendered" $name) -}}
+  {{- end -}}
+{{- end -}}

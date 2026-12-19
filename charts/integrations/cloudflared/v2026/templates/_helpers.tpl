@@ -58,6 +58,13 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 {{- define "cloudflared.validate" -}}
 {{- $settings := include "cloudflared.settings" . | fromYaml -}}
+{{- $workload := include "cloudflared.workload" . | fromYaml -}}
+{{- if and $workload.userNamespaces (not (semverCompare ">=1.36.0" .Capabilities.KubeVersion.Version)) -}}
+{{- fail "cloudflared: userNamespaces requires Kubernetes >=1.36.0, where hostUsers is stable; no compatibility fallback is rendered" -}}
+{{- end -}}
+{{- if and (eq $workload.runtimeClassName "runsc") (ne (get $workload.nodeSelector "platform.example.org/runtime") "gvisor") -}}
+{{- fail "cloudflared: runtimeClassName runsc requires nodeSelector platform.example.org/runtime=gvisor; no runtime fallback is rendered" -}}
+{{- end -}}
 {{- if eq (dig "platform" "network" "gateways" "public" "driver" "envoyGateway" .Values.global) "cilium" -}}
 {{- fail "cloudflared: select the public Envoy Gateway ClusterIP profile; a shared Cilium ingress identity cannot enforce the required per-Gateway egress boundary" -}}
 {{- end -}}

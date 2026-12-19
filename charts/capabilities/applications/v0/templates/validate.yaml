@@ -1,0 +1,11 @@
+{{- $platform := .Values.global.platform -}}
+{{- $hasWorkloads := or .Values.jobs .Values.cronJobs .Values.statefulsets .Values.deployments -}}
+{{- if and $hasWorkloads $platform.security.userNamespaces.enabled (not (semverCompare ">=1.36.0" .Capabilities.KubeVersion.Version)) -}}
+  {{- fail "global.platform.security.userNamespaces.enabled requires Kubernetes >=1.36.0, where hostUsers is stable; no compatibility fallback is rendered" -}}
+{{- end -}}
+{{- if and $hasWorkloads $platform.scheduling.runtimeClassName (empty $platform.scheduling.nodeSelector) -}}
+  {{- fail "global.platform.scheduling.runtimeClassName requires a non-empty nodeSelector for required runtime placement; no fallback is rendered" -}}
+{{- end -}}
+{{- if and $hasWorkloads (eq $platform.scheduling.runtimeClassName "runsc") (ne (get $platform.scheduling.nodeSelector "platform.example.org/runtime") "gvisor") -}}
+  {{- fail "runtimeClassName runsc requires global.platform.scheduling.nodeSelector[platform.example.org/runtime]=gvisor; no runtime fallback is rendered" -}}
+{{- end -}}

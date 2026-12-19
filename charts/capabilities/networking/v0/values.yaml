@@ -2,97 +2,27 @@ enabled: false
 global:
   clusterName: example
   environment: production
-  domain: example.invalid
-  storageClass: ''
-  gatewayName: private
-  gatewayNamespace: networking
-  issuerName: ''
   platform:
-    identity:
-      enabled: false
-      provider: authentik
-      namespace: access
-      baseURL: ''
-      issuerURL: ''
-      clientId: ''
-      argocd:
-        namespace: argocd
-        url: ''
-        clientId: argocd
-        applicationSlug: argocd
-        adminsGroup: platform-admins
-        viewersGroup: platform-viewers
-        projects:
-        - platform
-        clientSecretRef:
-          name: argocd-oidc
-          key: clientSecret
-        rootCA: ''
-    secrets:
-      storeName: ''
-      storeKind: ClusterSecretStore
-    backup:
-      retention: 30d
-      storageLocation: default
-      required: true
-    telemetry:
-      namespace: observability
-      endpoint: ''
-      apiKeySecretName: ''
-      caSecretName: ''
-      enabled: false
-      protocol: http/protobuf
-      logs: true
-      metrics: true
-      traces: true
-    registry:
-      prefix: ''
-      imagePullSecrets: []
-    scheduling:
-      nodeSelector: {}
-      tolerations: []
-      runtimeClassName: ''
-      priorityClassName: ''
-      topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: ScheduleAnyway
-    availability:
-      replicas: 2
-      mode: highAvailability
-      pdb:
-        enabled: true
-        maxUnavailable: 1
-    security:
-      tenantPolicy: restricted
-      psaVersion: v1.34
-      readOnlyRootFilesystem: true
-      automountServiceAccountToken: false
-      userNamespaces:
-        enabled: false
     labels:
       prefix: platform.example.org
-      common: {}
-    annotations:
       common: {}
     tenancy:
       tenant: ''
       owner: ''
       costCenter: ''
       dataClassification: internal
-    resources:
-      requests:
-        cpu: 100m
-        memory: 128Mi
-        ephemeral-storage: 64Mi
-      limits:
-        cpu: '1'
-        memory: 512Mi
-        ephemeral-storage: 1Gi
-    autoscaling:
+    cloud:
+      provider: generic
+      region: ''
+    availability:
+      replicas: 2
+    identity:
       enabled: false
-      minReplicas: 2
-      maxReplicas: 6
-      cpuTarget: 70
-      vpaMode: 'Off'
+      namespace: access
+      baseURL: ''
+      argocd:
+        url: ''
+        namespace: argocd
     network:
       clusterDomain: cluster.local
       gateways:
@@ -125,14 +55,6 @@ global:
           port: 443
           httpEnabled: false
       routes: {}
-    tls:
-      enabled: true
-      mode: existingSecret
-      issuerRef:
-        name: ''
-        kind: ClusterIssuer
-      privateSecretName: gateway-private-tls
-      publicSecretName: gateway-public-tls
     dns:
       internal:
         enabled: false
@@ -145,13 +67,19 @@ global:
           public: ''
       public:
         enabled: false
-    cloud:
-      provider: generic
-      region: ''
+    tls:
+      enabled: true
+      mode: existingSecret
+      issuerRef:
+        name: ''
+        kind: ClusterIssuer
+      privateSecretName: gateway-private-tls
+      publicSecretName: gateway-public-tls
 features:
   envoyGateway:
     enabled: false
 envoyGateway:
+  nameOverride: envoy-gateway
   config:
     envoyGateway:
       provider:
@@ -168,3 +96,4 @@ routing:
   publicEnabled: false
   externalAuthEnabled: false
   ciliumBackendPolicies: true
+  identityRoutes: {}

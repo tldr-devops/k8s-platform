@@ -2,8 +2,9 @@
 
 > Historical decision, superseded for application delivery by the standalone
 > `platform-apps` composition plus the optional `gitops-repo` structure
-> generator. For the current source layout and pin contract see [the catalog](../catalog.md)
-> and the two chart READMEs.
+> generator. [ADR-0007](0007-delivery-and-reconciliation-ownership.md) records
+> the superseding topology and ownership boundaries. For current package
+> discovery see [the catalog](../catalog.md).
 >
 > The provider-specific `platform-argocd` and `platform-fluxcd` source charts
 > described below were retired. Their application delivery responsibilities

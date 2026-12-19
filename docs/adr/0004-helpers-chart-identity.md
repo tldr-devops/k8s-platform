@@ -1,6 +1,8 @@
 # ADR-0004: Rename the Helm library package to `helpers`
 
-> Historical decision. For the current source layout and delivery model see [the catalog](../catalog.md).
+> The package identity decision remains accepted. Historical composition references
+> below are superseded by [ADR-0007](0007-delivery-and-reconciliation-ownership.md).
+> For the current source layout see [the catalog](../catalog.md).
 
 
 **Status:** Accepted  

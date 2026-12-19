@@ -1,6 +1,10 @@
 {{- if .Values.routing.enabled }}
 {{- $routes := include "platform.routeCatalog" . | fromJson }}
 {{- $p := .Values.global.platform }}
+{{- range $name, $exposure := .Values.routing.identityRoutes }}
+  {{- if not (hasKey $routes $name) }}{{ fail (printf "routing.identityRoutes.%s requires the matching global.platform.identity route to be enabled" $name) }}{{ end -}}
+  {{- $_ := set (index $routes $name) "exposure" $exposure -}}
+{{- end }}
 {{- range $name, $route := $routes }}
 {{- if or (not (hasKey $route "enabled")) $route.enabled }}
 {{- $exposure := default "private" $route.exposure }}

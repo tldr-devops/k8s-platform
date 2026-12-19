@@ -1,0 +1,18 @@
+cronJobs:
+  daily-report:
+    namespace: examples
+    spec:
+      schedule: "17 3 * * *"
+      concurrencyPolicy: Forbid
+      startingDeadlineSeconds: 300
+      jobTemplate:
+        spec:
+          backoffLimit: 2
+          template:
+            spec:
+              restartPolicy: Never
+              terminationGracePeriodSeconds: 20
+              containers:
+                - name: report
+                  image: example.invalid/report:replace-me
+                  command: ["/app/report"]

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 chart="${1:-charts/compositions/platform-apps/0/1}"
 preset="$chart/presets/minimal.yaml"
+secure_preset="$chart/presets/secure-baseline.yaml"
 single="$chart/examples/single-cluster-argocd"
 mixed="$chart/examples/mixed-argocd-flux"
 
@@ -27,6 +28,357 @@ cmp "$tmp/single.yaml" "$tmp/single-repeat.yaml"
 helm template platform-apps "$chart" \
   -f "$preset" -f "$mixed/topology.yaml" -f "$mixed/applications.yaml" \
   > "$tmp/mixed.yaml"
+helm template platform-apps "$chart" \
+  -f "$secure_preset" -f "$single/topology.yaml" \
+  > "$tmp/secure-baseline-argo.yaml"
+python3 - "$tmp/secure-baseline-argo.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+
+def load(path):
+    return [doc for doc in yaml.safe_load_all(pathlib.Path(path).read_text()) if doc]
+
+argo = load(sys.argv[1])
+argo_apps = [doc for doc in argo if doc["kind"] == "Application"]
+assert {doc["metadata"]["name"] for doc in argo_apps} == {"demo-argo-security", "demo-argo-tenants"}
+assert all(doc["spec"]["destination"]["namespace"] == "argocd" for doc in argo_apps)
+assert {doc["spec"]["source"]["path"] for doc in argo_apps} == {
+    "charts/capabilities/security/v0",
+    "charts/capabilities/tenants/v0",
+}
+assert all(doc["spec"]["source"]["targetRevision"] == "89abcdef0123456789abcdef0123456789abcdef"
+           for doc in argo_apps)
+assert not any(doc.get("spec", {}).get("source", {}).get("chart") == "argo-cd" for doc in argo_apps)
+assert not any("otel" in doc["metadata"]["name"] or "trivy" in doc["metadata"]["name"]
+               or "authentik" in doc["metadata"]["name"] for doc in argo)
+PYEOF
+python3 - "$chart/values.yaml" "$chart/examples/argo-native-bootstrap-values.yaml" <<'PYEOF'
+import copy, pathlib, sys, yaml
+chart = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+bootstrap = yaml.safe_load(pathlib.Path(sys.argv[2]).read_text())
+recipe = chart["catalog"]["argoCd"]
+expected = copy.deepcopy(recipe["values"])
+expected.setdefault("configs", {}).setdefault("params", {})["server.insecure"] = "true"
+assert recipe["enabled"] is False
+assert recipe["source"]["chart"] == "argo-cd"
+assert recipe["source"]["version"] == "10.18.2"
+assert recipe["source"]["url"] == "https://argoproj.github.io/argo-helm"
+assert bootstrap == expected
+PYEOF
+python3 - "$chart/presets/secure-baseline.yaml" "$single/topology.yaml" "$tmp/secure-invalid.yaml" <<'PYEOF'
+import pathlib, subprocess, sys, yaml
+values = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+values["catalog"]["security"]["source"]["revision"] = ""
+pathlib.Path(sys.argv[3]).write_text(yaml.safe_dump(values, sort_keys=False))
+result = subprocess.run(
+    ["helm", "template", "platform-apps", str(pathlib.Path(sys.argv[1]).parents[1]),
+     "-f", sys.argv[2], "-f", sys.argv[3]],
+    text=True, capture_output=True,
+)
+assert result.returncode != 0
+assert "catalog.security requires source.url, source.path, and a 40- or 64-character lowercase source.revision commit SHA" in result.stderr
+PYEOF
+echo "secure-baseline Argo-owned guardrail apps/no-Argo-CD-recipe/no-monitoring/no-scanner assertions passed"
+
+# Ownership conflicts are rejected before either controller renderer emits
+# resources. Existing single/mixed render cases above remain positive controls.
+python3 - "$single/applications.yaml" "$tmp" <<'PYEOF'
+import copy, pathlib, sys, yaml
+source = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+tmp = pathlib.Path(sys.argv[2])
+
+duplicate_name = copy.deepcopy(source)
+duplicate = copy.deepcopy(duplicate_name["applications"]["demo-argo"][0])
+duplicate["namespace"] = "different-namespace"
+duplicate_name["applications"]["demo-argo"].append(duplicate)
+(tmp / "duplicate-app-name.yaml").write_text(yaml.safe_dump(duplicate_name, sort_keys=False))
+
+duplicate_release = copy.deepcopy(source)
+duplicate = copy.deepcopy(duplicate_release["applications"]["demo-argo"][0])
+duplicate["name"] = "different-app-name"
+duplicate_release["applications"]["demo-argo"].append(duplicate)
+(tmp / "duplicate-release.yaml").write_text(yaml.safe_dump(duplicate_release, sort_keys=False))
+PYEOF
+for case in duplicate-app-name duplicate-release; do
+  if helm template platform-apps "$chart" \
+      -f "$preset" -f "$single/topology.yaml" -f "$tmp/$case.yaml" \
+      > "$tmp/$case.out" 2> "$tmp/$case.err"; then
+    echo "platform-apps accepted an ownership conflict: $case" >&2
+    exit 1
+  fi
+done
+grep -q 'application name duplicates' "$tmp/duplicate-app-name.err"
+grep -q 'duplicates generated release resource name' "$tmp/duplicate-release.err"
+
+# One resolver must produce identical Argo and Flux child values. Missing layers
+# inherit; an empty scheduling map/list at unit or application priority clears.
+python3 - "$tmp/layers.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+
+sha = "0123456789abcdef0123456789abcdef01234567"
+apps = []
+for name, adapter, path, values in (
+    ("telemetry-inherit", "telemetry-agent", "charts/agents/telemetry-agent/v0",
+     {"agent": {"enabled": True}, "cluster": {"enabled": True, "resources": {"requests": {"cpu": "250m"}}},
+      "exporter": {"endpoint": "clickstack.observability.svc.example.invalid:4317",
+                   "authSecretRef": {"name": "telemetry-auth", "key": "api-key"}}}),
+    ("telemetry-legacy", "telemetry-agent", "charts/agents/telemetry-agent/v0",
+     {"nodeSelector": {"legacy-only": "yes"}}),
+    ("telemetry-unit", "telemetry-agent-standalone", "charts/agents/telemetry-agent-standalone/v0",
+     {"features": {"agent": {"enabled": True}, "gateway": {"enabled": True}}}),
+    ("telemetry-standalone", "telemetry-agent-standalone", "charts/agents/telemetry-agent-standalone/v0",
+     {"features": {"agent": {"enabled": True}, "gateway": {"enabled": True}},
+       "global": {"environment": "app-environment"}, "gateway": {"nodeSelector": {}, "resources": {"requests": {"cpu": "300m"}}}}),
+    ("applications-adapter", "applications", "charts/capabilities/applications/v0",
+     {"deployments": {"worker": {"spec": {"template": {"spec": {"containers": [{"name": "worker", "image": "example.invalid/worker:1"}]}}}}}}),
+):
+    app = {
+        "name": name,
+        "namespace": "observability",
+        "release": name,
+        "platformDefaults": adapter,
+        "source": {"type": "git-helm", "url": "https://git.example.invalid/platform",
+                   "revision": sha, "path": path},
+        "values": values,
+    }
+    apps.append(app)
+external = {
+    "name": "external-no-defaults", "namespace": "external", "release": "external-no-defaults",
+    "source": {"type": "helm", "repositoryType": "http", "url": "https://charts.example.invalid",
+               "chart": "external-chart", "version": "1.2.3"},
+    "values": {"opaque": {"kept": True}},
+}
+apps.append(external)
+values = {
+    "enabled": True,
+    "global": {
+        "clusterName": "cluster-default",
+        "environment": "cluster-environment",
+        "domain": "cluster-only.example.invalid",
+        "futureExtension": {"retained": True},
+        "platform": {"scheduling": {
+            "nodeSelector": {"cluster-only": "yes", "shared": "cluster"},
+            "tolerations": [{"key": "cluster-only", "operator": "Exists"}],
+        }},
+    },
+    "namespaceDefaults": {"observability": {
+        "environment": "namespace-environment",
+        "platform": {"scheduling": {
+            "nodeSelector": {"namespace-only": "yes", "shared": "namespace"},
+            "tolerations": [{"key": "namespace-only", "operator": "Exists"}],
+        }},
+    }},
+    "unitDefaults": {"telemetry-standalone": {
+        "environment": "unit-environment",
+        "platform": {"scheduling": {"nodeSelector": {}, "tolerations": []}},
+    }, "telemetry-unit": {
+        "environment": "unit-environment",
+        "platform": {"scheduling": {"nodeSelector": {"unit-only": "yes"}, "tolerations": []}},
+    }},
+    "applications": {"demo-argo": apps, "demo-flux": apps},
+}
+pathlib.Path(sys.argv[1]).write_text(yaml.safe_dump(values, sort_keys=False))
+PYEOF
+helm template platform-apps "$chart" -f "$mixed/topology.yaml" -f "$tmp/layers.yaml" \
+  --kube-version 1.35.0 > "$tmp/layered.yaml"
+python3 - "$tmp/layers.yaml" "$tmp/applications-wrong-source.yaml" <<'PYEOF'
+import copy, pathlib, sys, yaml
+values = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+for app in values["applications"]["demo-argo"]:
+    if app["name"] == "applications-adapter":
+        app["source"]["path"] = "charts/agents/telemetry-agent/v0"
+pathlib.Path(sys.argv[2]).write_text(yaml.safe_dump(values, sort_keys=False))
+PYEOF
+if helm template platform-apps "$chart" -f "$mixed/topology.yaml" \
+    -f "$tmp/applications-wrong-source.yaml" > "$tmp/applications-wrong-source.out" \
+    2> "$tmp/applications-wrong-source.err"; then
+  echo "applications adapter accepted a mismatched source path" >&2
+  exit 1
+fi
+grep -q 'platformDefaults applications requires the matching Git Helm chart path charts/capabilities/applications/v0' \
+  "$tmp/applications-wrong-source.err"
+python3 - "$tmp/layered.yaml" "$tmp/operator-values.yaml" "$tmp/standalone-values.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+
+docs = [doc for doc in yaml.safe_load_all(pathlib.Path(sys.argv[1]).read_text()) if doc]
+global_defaults = yaml.safe_load(pathlib.Path("charts/compositions/platform-apps/0/1/values.yaml").read_text())
+def argo(name):
+    return yaml.safe_load(next(doc["spec"]["source"]["helm"]["values"] for doc in docs
+                               if doc["kind"] == "Application" and doc["metadata"]["name"] == name))
+def flux(name):
+    return next(doc["spec"]["values"] for doc in docs
+                if doc["kind"] == "HelmRelease" and doc["metadata"]["name"] == name)
+
+for suffix in ("telemetry-inherit", "telemetry-legacy", "telemetry-unit", "telemetry-standalone", "applications-adapter", "external-no-defaults"):
+    assert argo(f"demo-argo-{suffix}") == flux(f"demo-flux-{suffix}")
+
+operator = argo("demo-argo-telemetry-inherit")
+assert operator["global"]["clusterName"] == "cluster-default"
+assert operator["global"]["environment"] == "namespace-environment"
+assert set(operator["global"]) == {"clusterName", "environment", "platform"}
+assert set(operator["global"]["platform"]) == {"telemetry"}
+assert "futureExtension" not in operator["global"]
+assert operator["cluster"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace"
+}
+assert operator["cluster"]["tolerations"] == [{"key": "namespace-only", "operator": "Exists"}]
+assert operator["cluster"]["resources"]["requests"]["cpu"] == "250m"
+
+legacy = argo("demo-argo-telemetry-legacy")
+assert legacy["nodeSelector"] == {"legacy-only": "yes"}
+assert legacy["cluster"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace", "legacy-only": "yes"
+}
+
+standalone = argo("demo-argo-telemetry-standalone")
+assert standalone["global"]["clusterName"] == "cluster-default"
+assert standalone["global"]["environment"] == "app-environment"
+assert standalone["gateway"]["nodeSelector"] == {}
+assert standalone["gateway"]["tolerations"] == []
+assert standalone["gateway"]["resources"]["requests"]["cpu"] == "300m"
+
+unit = argo("demo-argo-telemetry-unit")
+assert unit["global"]["environment"] == "unit-environment"
+assert unit["gateway"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace", "unit-only": "yes"
+}
+assert unit["gateway"]["tolerations"] == []
+
+external = argo("demo-argo-external-no-defaults")
+assert external == {"opaque": {"kept": True}}
+
+applications = argo("demo-argo-applications-adapter")
+assert applications["global"]["clusterName"] == "cluster-default"
+assert applications["global"]["environment"] == "namespace-environment"
+assert set(applications["global"]["platform"]) == {"security", "scheduling"}
+assert applications["global"]["platform"]["scheduling"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace"
+}
+assert applications["global"]["platform"]["scheduling"]["tolerations"] == [
+    {"key": "namespace-only", "operator": "Exists"}
+]
+assert applications["global"]["platform"]["security"] == global_defaults["global"]["platform"]["security"]
+
+pathlib.Path(sys.argv[2]).write_text(yaml.safe_dump(operator, sort_keys=False))
+pathlib.Path(sys.argv[3]).write_text(yaml.safe_dump(unit, sort_keys=False))
+pathlib.Path(sys.argv[2]).with_name("applications-values.yaml").write_text(
+    yaml.safe_dump(applications, sort_keys=False))
+operator_defaults = yaml.safe_load(pathlib.Path("charts/agents/telemetry-agent/v0/values.yaml").read_text())
+assert operator_defaults["nodeSelector"] == {"kubernetes.io/os": "linux"}
+assert operator_defaults["agent"]["tolerations"] == [{"operator": "Exists"}]
+assert operator_defaults["cluster"]["nodeSelector"] == {}
+assert operator_defaults["cluster"]["tolerations"] == []
+
+standalone_defaults = yaml.safe_load(pathlib.Path("charts/agents/telemetry-agent-standalone/v0/values.yaml").read_text())
+assert standalone_defaults["nodeAgent"]["nodeSelector"] == {"kubernetes.io/os": "linux"}
+assert standalone_defaults["nodeAgent"]["tolerations"] == [{"operator": "Exists"}]
+assert standalone_defaults["gateway"]["nodeSelector"] == {}
+assert standalone_defaults["gateway"]["tolerations"] == []
+PYEOF
+python3 - "$chart" "$mixed/topology.yaml" "$tmp/layers.yaml" "$tmp" <<'PYEOF'
+import copy, pathlib, subprocess, sys, yaml
+
+chart, topology, layers, output = sys.argv[1:]
+base = yaml.safe_load(pathlib.Path(layers).read_text())
+cases = (
+    ("bad-selector", lambda v: v["namespaceDefaults"]["observability"]["platform"]["scheduling"].update(nodeSelector="not-a-map"), "nodeSelector"),
+    ("bad-tolerations", lambda v: v["unitDefaults"]["telemetry-standalone"]["platform"]["scheduling"].update(tolerations={}), "tolerations"),
+)
+for name, mutate, diagnostic in cases:
+    invalid = copy.deepcopy(base)
+    mutate(invalid)
+    values_path = pathlib.Path(output) / f"{name}.yaml"
+    values_path.write_text(yaml.safe_dump(invalid, sort_keys=False))
+    result = subprocess.run(
+        ["helm", "template", "platform-apps", chart, "-f", topology, "-f", str(values_path)],
+        text=True, capture_output=True,
+    )
+    assert result.returncode != 0, name
+    assert diagnostic in result.stderr, result.stderr
+PYEOF
+helm lint charts/agents/telemetry-agent/v0 --strict --kube-version 1.35.0
+helm template telemetry-agent charts/agents/telemetry-agent/v0 \
+  -f "$tmp/operator-values.yaml" --kube-version 1.35.0 > "$tmp/telemetry-agent.yaml"
+python3 - "$tmp/operator-values.yaml" "$tmp/legacy-global.yaml" "$tmp/invalid-global.yaml" <<'PYEOF'
+import copy, pathlib, sys, yaml
+
+values = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+legacy = {
+    "global": {
+        "legacyTopLevel": {"kept": True},
+        "platform": {"futureExtension": {"enabled": True},
+                     "telemetry": {"futureTransport": "ignored"}},
+    },
+}
+pathlib.Path(sys.argv[2]).write_text(yaml.safe_dump(legacy, sort_keys=False))
+invalid = copy.deepcopy(values)
+invalid["global"]["clusterName"] = {"not": "a string"}
+pathlib.Path(sys.argv[3]).write_text(yaml.safe_dump(invalid, sort_keys=False))
+PYEOF
+helm template telemetry-agent charts/agents/telemetry-agent/v0 \
+  -f "$tmp/operator-values.yaml" -f "$tmp/legacy-global.yaml" \
+  --kube-version 1.35.0 > "$tmp/telemetry-agent-legacy-global.yaml"
+cmp "$tmp/telemetry-agent.yaml" "$tmp/telemetry-agent-legacy-global.yaml"
+if helm template telemetry-agent charts/agents/telemetry-agent/v0 \
+    -f "$tmp/invalid-global.yaml" --kube-version 1.35.0 \
+    > "$tmp/invalid-global.out" 2> "$tmp/invalid-global.err"; then
+  echo "standalone chart accepted a bad consumed global type" >&2
+  exit 1
+fi
+python3 - "$tmp/telemetry-agent.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+docs = [doc for doc in yaml.safe_load_all(pathlib.Path(sys.argv[1]).read_text()) if doc]
+collectors = [doc for doc in docs if doc["kind"] == "OpenTelemetryCollector"]
+agent = next(doc for doc in collectors if doc["metadata"]["name"].endswith("-agent"))
+cluster = next(doc for doc in collectors if doc["metadata"]["name"].endswith("-cluster"))
+assert agent["spec"]["nodeSelector"] == {"kubernetes.io/os": "linux"}
+assert agent["spec"]["tolerations"] == [{"operator": "Exists"}]
+assert cluster["spec"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace"
+}
+assert cluster["spec"]["tolerations"] == [{"key": "namespace-only", "operator": "Exists"}]
+agent_attributes = agent["spec"]["config"]["processors"]["resource/platform"]["attributes"]
+cluster_attributes = cluster["spec"]["config"]["processors"]["resource/log_count_platform"]["attributes"]
+for attributes in (agent_attributes, cluster_attributes):
+    values = {item["key"]: item["value"] for item in attributes}
+    assert values["k8s.cluster.name"] == "cluster-default"
+    assert values["deployment.environment.name"] == "namespace-environment"
+PYEOF
+helm lint charts/agents/telemetry-agent-standalone/v0 --strict --kube-version 1.35.0
+helm template telemetry-agent-standalone charts/agents/telemetry-agent-standalone/v0 \
+  -f "$tmp/standalone-values.yaml" --kube-version 1.35.0 > "$tmp/telemetry-agent-standalone.yaml"
+helm lint charts/capabilities/applications/v0 --strict --kube-version 1.35.0
+helm template applications charts/capabilities/applications/v0 \
+  -f "$tmp/applications-values.yaml" --kube-version 1.35.0 > "$tmp/applications-adapter.yaml"
+python3 - "$tmp/telemetry-agent-standalone.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+docs = [doc for doc in yaml.safe_load_all(pathlib.Path(sys.argv[1]).read_text()) if doc]
+agent = next(doc for doc in docs if doc["kind"] == "DaemonSet")
+gateway = next(doc for doc in docs if doc["kind"] == "Deployment")
+assert agent["spec"]["template"]["spec"]["nodeSelector"] == {"kubernetes.io/os": "linux"}
+assert agent["spec"]["template"]["spec"].get("tolerations", []) == [{"operator": "Exists"}]
+assert gateway["spec"]["template"]["spec"]["nodeSelector"] == {
+    "cluster-only": "yes", "namespace-only": "yes", "shared": "namespace", "unit-only": "yes"
+}
+assert gateway["spec"]["template"]["spec"].get("tolerations", []) == []
+agent_attributes = next(env["value"] for env in agent["spec"]["template"]["spec"]["containers"][0]["env"]
+                        if env["name"] == "OTEL_RESOURCE_ATTRIBUTES")
+assert "k8s.cluster.name=cluster-default" in agent_attributes
+assert "deployment.environment.name=unit-environment" in agent_attributes
+gateway_config = next(doc for doc in docs if doc["kind"] == "ConfigMap" and "gateway" in doc["metadata"]["name"])
+relay = yaml.safe_load(gateway_config["data"]["relay"])
+attributes = relay["processors"]["resource/platform"]["attributes"]
+assert {item["key"]: item["value"] for item in attributes} == {
+    "k8s.cluster.name": "cluster-default",
+    "deployment.environment.name": "unit-environment",
+}
+PYEOF
+python3 - "$tmp/applications-adapter.yaml" <<'PYEOF'
+import pathlib, sys, yaml
+docs = [doc for doc in yaml.safe_load_all(pathlib.Path(sys.argv[1]).read_text()) if doc]
+deployment = next(doc for doc in docs if doc["kind"] == "Deployment")
+assert deployment["spec"]["template"]["spec"]["containers"][0]["image"] == "example.invalid/worker:1"
+PYEOF
+echo "shared cluster/namespace/unit resolver, explicit adapter, Argo/Flux parity and telemetry scheduling assertions passed"
 
 # Add one Flux OCI application to prove that digest is rendered into the native
 # OCIRepository pin and that HelmRelease.chartRef consumes that same source.
@@ -638,7 +990,7 @@ values = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
 values["enabled"] = True
 values["preset"] = ""
 for name, recipe in values["catalog"].items():
-    if name not in ("gatewayCrdsGit", "otelCollectorHelmDaemonSet"):
+    if name not in ("gatewayCrdsGit", "otelCollectorHelmDaemonSet") and recipe.get("source", {}).get("type") == "helm":
         recipe["enabled"] = True
         if name == "valkey":
             recipe["values"]["auth"]["usersExistingSecret"] = "fixture-valkey-users"
@@ -1096,11 +1448,27 @@ import re
 
 root = pathlib.Path.cwd()
 defaults = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+local_names = {"security", "tenants", "access", "delivery", "postgresql", "networking"}
 recipes = {
     name: recipe
     for name, recipe in defaults["catalog"].items()
-    if name not in ("gatewayCrdsGit", "otelCollectorHelmDaemonSet")
+    if name not in ("gatewayCrdsGit", "otelCollectorHelmDaemonSet", *local_names)
 }
+local_paths = {
+    "security": "charts/capabilities/security/v0",
+    "tenants": "charts/capabilities/tenants/v0",
+    "access": "charts/capabilities/access/v0",
+    "delivery": "charts/capabilities/delivery/v3",
+    "postgresql": "charts/instances/postgresql/v18",
+    "networking": "charts/capabilities/networking/v0",
+}
+for name, path in local_paths.items():
+    recipe = defaults["catalog"][name]
+    assert recipe["enabled"] is False, name
+    assert recipe["source"]["type"] == "git-helm", name
+    assert recipe["source"]["url"] == "" and recipe["source"]["revision"] == "", name
+    assert recipe["source"]["path"] == path, name
+    assert recipe["values"] == {}, name
 # Valkey recipe in defaults has empty secret refs; use fixture refs for render comparison.
 if "valkey" in recipes:
     recipes["valkey"]["values"]["auth"]["usersExistingSecret"] = "fixture-valkey-users"
@@ -1419,7 +1787,35 @@ assert oci_release["spec"]["chartRef"]["kind"] == "OCIRepository"
 assert oci_release["spec"]["chartRef"]["name"] == oci_source["metadata"]["name"]
 assert oci_release["spec"]["values"] == {"replicas": 1}
 
-print("platform-apps source inventory, Argo/Flux, exact-pin, and no-prune assertions passed")
+print("platform-apps source inventory, disabled local chart recipes, Argo/Flux, exact-pin, and no-prune assertions passed")
 PYEOF
 
-echo "platform-apps chart smoke passed (passive defaults, pinned source inventory, Argo/Flux resources, exact pins, OCI digest source, invalid pin rejection, VPA, Authentik database, and minimal Argo CD overlays)"
+# Selection marshalling must preserve application order and quoted string
+# scalar types through the helper's YAML round trip and controller templates.
+python3 - "$single/applications.yaml" "$tmp/selection-roundtrip.yaml" <<'PYEOF'
+import copy, pathlib, sys, yaml
+values = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+first = values["applications"]["demo-argo"][0]
+apps = [first, copy.deepcopy(first)]
+for app, name, sentinel in zip(apps, ("first", "second"), ("yes", "on")):
+    app["name"] = name
+    app["release"] = name
+    app["values"] = {"sentinel": sentinel, "stringTrue": "true", "leadingZero": "0123"}
+values["applications"]["demo-argo"] = apps
+pathlib.Path(sys.argv[2]).write_text(yaml.safe_dump(values, sort_keys=False))
+PYEOF
+helm template platform-apps "$chart" -f "$preset" -f "$single/topology.yaml" \
+  -f "$tmp/selection-roundtrip.yaml" > "$tmp/selection-roundtrip.yaml.out"
+python3 - "$tmp/selection-roundtrip.yaml.out" <<'PYEOF'
+import pathlib, sys, yaml
+docs = [doc for doc in yaml.safe_load_all(pathlib.Path(sys.argv[1]).read_text()) if doc]
+apps = [doc for doc in docs if doc["kind"] == "Application"
+        and doc["metadata"]["name"] in ("demo-argo-first", "demo-argo-second")]
+assert [doc["metadata"]["name"] for doc in apps] == ["demo-argo-first", "demo-argo-second"]
+for doc, sentinel in zip(apps, ("yes", "on")):
+    values = yaml.safe_load(doc["spec"]["source"]["helm"]["values"])
+    for key, expected in (("sentinel", sentinel), ("stringTrue", "true"), ("leadingZero", "0123")):
+        assert values[key] == expected and isinstance(values[key], str), (key, values[key], type(values[key]))
+print("selection round-trip preserves application order and string scalar types")
+PYEOF
+echo "platform-apps chart smoke passed (passive defaults, local catalog contracts, pinned source inventory, Argo/Flux resources, exact pins, OCI digest source, invalid pin rejection, VPA, Authentik database, and secure baseline)"

@@ -1,4 +1,12 @@
 {{- range $name, $cfg := .Values.statefulsets }}
+{{- $spec := deepCopy $cfg.spec -}}
+{{- $template := default (dict) (get $spec "template") -}}
+{{- if hasKey $template "spec" -}}
+  {{- $_ := set $template "spec" (include "applications.podSpec" (dict "root" $ "podSpec" (get $template "spec")) | fromYaml) -}}
+  {{- $_ := set $spec "template" $template -}}
+{{- else if or $.Values.global.platform.security.userNamespaces.enabled $.Values.global.platform.scheduling.runtimeClassName -}}
+  {{- fail (printf "StatefulSet %s requires spec.template.spec when global user namespaces or runtimeClassName is configured" $name) -}}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -9,5 +17,5 @@ metadata:
     helm.sh/resource-policy: keep
     argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
 spec:
-  {{- toYaml $cfg.spec | nindent 2 }}
+  {{- toYaml $spec | nindent 2 }}
 {{- end }}

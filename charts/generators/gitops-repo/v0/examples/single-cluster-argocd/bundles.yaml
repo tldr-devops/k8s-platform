@@ -10,6 +10,16 @@ bundles:
       url: https://git.example.invalid/k8s-platform
       revision: 89abcdef0123456789abcdef0123456789abcdef
       path: charts/compositions/platform-apps/0/1
+    defaults:
+      global:
+        environment: staging
+      namespaceDefaults:
+        observability:
+          platform:
+            scheduling:
+              nodeSelector:
+                workload: telemetry
+      unitDefaults: {}
     values:
       preset: minimal
       catalog:

@@ -16,4 +16,4 @@ done <<< "$chart_paths"
 if ((${#lock_paths[@]})); then
   git diff --exit-code HEAD -- "${lock_paths[@]}" || missing=1
 fi
-if (( missing )); then echo 'Run scripts/build-charts.sh update, review and commit Chart.lock files' >&2; exit 1; fi
+if (( missing )); then echo 'Run make lock, review and commit Chart.lock files' >&2; exit 1; fi

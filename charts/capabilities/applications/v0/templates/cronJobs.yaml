@@ -1,4 +1,16 @@
 {{- range $name, $cfg := .Values.cronJobs }}
+{{- $spec := deepCopy $cfg.spec -}}
+{{- $jobTemplate := default (dict) (get $spec "jobTemplate") -}}
+{{- $jobSpec := default (dict) (get $jobTemplate "spec") -}}
+{{- $template := default (dict) (get $jobSpec "template") -}}
+{{- if hasKey $template "spec" -}}
+  {{- $_ := set $template "spec" (include "applications.podSpec" (dict "root" $ "podSpec" (get $template "spec")) | fromYaml) -}}
+  {{- $_ := set $jobSpec "template" $template -}}
+  {{- $_ := set $jobTemplate "spec" $jobSpec -}}
+  {{- $_ := set $spec "jobTemplate" $jobTemplate -}}
+{{- else if or $.Values.global.platform.security.userNamespaces.enabled $.Values.global.platform.scheduling.runtimeClassName -}}
+  {{- fail (printf "CronJob %s requires spec.jobTemplate.spec.template.spec when global user namespaces or runtimeClassName is configured" $name) -}}
+{{- end }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -6,5 +18,5 @@ metadata:
   name: {{ $name | quote }}
   namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
 spec:
-  {{- toYaml $cfg.spec | nindent 2 }}
+  {{- toYaml $spec | nindent 2 }}
 {{- end }}

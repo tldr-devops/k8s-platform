@@ -2,6 +2,7 @@
 import importlib
 import json
 import pathlib
+import runpy
 import shutil
 import subprocess
 import sys
@@ -159,7 +160,7 @@ def _make_empty_baseline_repo(temporary, chart_marker=False):
 
 
 class Contract(unittest.TestCase):
-    def test_shared_values_and_schema_are_synchronized(self):
+    def test_canonical_contract_projections_are_synchronized(self):
         result = subprocess.run(
             [sys.executable, str(R / "scripts/sync-common.py"), "--check"],
             cwd=R,
@@ -168,55 +169,109 @@ class Contract(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_common_sync_targets_full_consumer_and_sparse_projections(self):
+        sync = runpy.run_path(str(R / "scripts/sync-common.py"))
+        outputs = sync["outputs"]()
+        targets = {path.relative_to(R).as_posix() for path in outputs}
+        expected = {
+            "charts/compositions/platform-apps/0/1/values.yaml",
+            "charts/compositions/platform-apps/0/1/values.schema.json",
+        }
+        for chart_name in sync["GLOBAL_PATHS"]:
+            chart = PATHS[chart_name]
+            expected.update({
+                (chart / "values.yaml").relative_to(R).as_posix(),
+                (chart / "values.schema.json").relative_to(R).as_posix(),
+            })
+        for chart_name in sync["GLOBAL_SCHEMA_ONLY"]:
+            chart = PATHS[chart_name]
+            expected.add((chart / "values.schema.json").relative_to(R).as_posix())
+        self.assertEqual(targets, expected)
+
+    def test_canonical_global_contract_is_projected_only_to_explicit_consumers(self):
+        sync = runpy.run_path(str(R / "scripts/sync-common.py"))
+        canonical = y(C / "generators/gitops-repo/v0/values.yaml")["global"]
+        platform_apps = y(C / "compositions/platform-apps/0/1/values.yaml")
+        gitops_repo = y(C / "generators/gitops-repo/v0/values.yaml")
+
+        self.assertEqual(platform_apps["global"], canonical)
+        self.assertEqual(gitops_repo["global"], canonical)
+        for chart_name, paths in sync["GLOBAL_PATHS"].items():
+            values = y(PATHS[chart_name] / "values.yaml")
+            schema = j(PATHS[chart_name] / "values.schema.json")
+            with self.subTest(chart=chart_name):
+                self.assertEqual(values["global"], sync["project_values"](canonical, paths))
+                self.assertEqual(
+                    schema["properties"]["global"],
+                    sync["projection_schema"](
+                        j(C / "generators/gitops-repo/v0/values.schema.json")["definitions"]["globalContract"],
+                        paths,
+                    ),
+                )
+                self.assertNotEqual(values["global"], canonical)
+        for chart_name, paths in sync["GLOBAL_SCHEMA_ONLY"].items():
+            values = y(PATHS[chart_name] / "values.yaml")
+            schema = j(PATHS[chart_name] / "values.schema.json")
+            self.assertNotIn("global", values)
+            self.assertEqual(
+                schema["properties"]["global"],
+                sync["projection_schema"](
+                    j(C / "generators/gitops-repo/v0/values.schema.json")["definitions"]["globalContract"],
+                    paths,
+                ),
+            )
+        self.assertEqual(platform_apps["namespaceDefaults"], {})
+        self.assertEqual(platform_apps["unitDefaults"], {})
+
+    def test_canonical_global_schema_accepts_sparse_and_empty_scheduling_overlays(self):
+        canonical_chart = C / "generators/gitops-repo/v0"
+        schema = j(canonical_chart / "values.schema.json")["definitions"]["globalContract"]
+        validator = Draft7Validator(schema)
+        validator.validate(y(canonical_chart / "values.yaml")["global"])
+        validator.validate({
+            "platform": {
+                "scheduling": {
+                    "nodeSelector": {"workload": "telemetry"},
+                    "tolerations": [{"key": "dedicated", "operator": "Exists"}],
+                }
+            }
+        })
+        validator.validate({
+            "platform": {"scheduling": {"nodeSelector": {}, "tolerations": []}}
+        })
+        for invalid in (
+            {"platform": {"scheduling": {"nodeSelector": "none"}}},
+            {"platform": {"scheduling": {"tolerations": {}}}},
+            {"platform": {"scheduling": {"unknown": True}}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                validator.validate(invalid)
+
     def test_defaults_are_opt_in(self):
         for name in ["postgresql", "kafka", "rabbitmq"]:
             self.assertTrue(y(resolve_chart(name, PATHS) / "values.yaml")["retainOnDelete"])
 
-    def test_publish_resolves_chart_name_before_registry_login_without_path_input(self):
+    def test_publish_recovery_requires_exact_evidence_before_reusable_publish(self):
         workflow = yaml.load(
             (R / ".github" / "workflows" / "publish.yaml").read_text(),
             Loader=yaml.BaseLoader,
         )
         inputs = workflow["on"]["workflow_dispatch"]["inputs"]
-        # The optional source-line input selects a platform-apps line (X/Y);
-        # a path input remains prohibited.
-        self.assertEqual(set(inputs), {"chart", "line"})
-        publish_step = next(
-            step
-            for step in workflow["jobs"]["publish"]["steps"]
-            if "helm registry login" in step.get("run", "")
-        )
-        self.assertEqual(publish_step["env"]["CHART"], "${{ needs.verify.outputs.chart }}")
-        self.assertEqual(workflow["jobs"]["publish"]["needs"], ["verify", "preflight"])
-        verify_step = next(step for step in workflow["jobs"]["verify"]["steps"] if step.get("id") == "package")
-        self.assertEqual(verify_step["env"]["CHART"], "${{ inputs.chart }}")
-        script = verify_step["run"]
-        resolver = 'chart_path="$(python3 scripts/chart_paths.py "$CHART")"'
-        chart_check = 'test -f "$chart_path/Chart.yaml"'
-        registry_login = "helm registry login"
-        self.assertIn('helm package "$chart_path"', script)
-        self.assertIn('sha256sum "$tgz"', script)
-        self.assertLess(script.index(resolver), script.index(chart_check))
-        self.assertLess(script.index(chart_check), script.index('helm package "$chart_path"'))
-        self.assertNotIn(registry_login, script)
-        self.assertEqual(
-            workflow["jobs"]["verify"]["outputs"]["archive_sha256"],
-            "${{ steps.package.outputs.archive_sha256 }}",
-        )
-        publish_steps = workflow["jobs"]["publish"]["steps"]
-        publish_script = "\n".join(step.get("run", "") for step in publish_steps)
-        self.assertIn('sha256sum --check', publish_script)
-        self.assertIn('helm push "$RUNNER_TEMP/publish-pkg/$CHART-$VERSION.tgz"', publish_script)
-        self.assertIn('manifest_digest', publish_script)
-        self.assertIn('GITHUB_STEP_SUMMARY', publish_script)
-        self.assertNotIn("helm package", publish_script)
-
-    def test_global_is_consistent(self):
-        reference = y(resolve_chart("access", PATHS) / "values.yaml")["global"]["platform"]
-        for name in co.metadata():
-            values = y(resolve_chart(name, PATHS) / "values.yaml")
-            if name not in ("rabbitmq-operator", "gateway-crds", "gitops-repo"):
-                self.assertEqual(values["global"]["platform"], reference, name)
+        self.assertEqual(set(inputs), {"chart", "line", "source_sha", "source_run_id"})
+        verify = workflow["jobs"]["verify-evidence"]
+        verify_steps = verify["steps"]
+        eligibility = next(i for i, step in enumerate(verify_steps)
+                           if step.get("name") == "Verify the exact eligible coordinate before loading source code")
+        source_checkout = next(i for i, step in enumerate(verify_steps)
+                               if step.get("name") == "Check out the exact source push after eligibility verification")
+        self.assertLess(eligibility, source_checkout)
+        self.assertEqual(verify["outputs"]["chart"], "${{ steps.evidence.outputs.chart }}")
+        self.assertIn("--chart", "\n".join(step.get("run", "") for step in verify_steps))
+        publish = workflow["jobs"]["publish"]
+        self.assertEqual(publish["needs"], "verify-evidence")
+        self.assertEqual(publish["uses"], "./.github/workflows/chart-publish.yaml")
+        self.assertEqual(publish["with"]["chart"], "${{ needs.verify-evidence.outputs.chart }}")
+        self.assertEqual(publish["with"]["recovery"], "true")
 
     def test_topological_order(self):
         charts = co.metadata()
@@ -244,13 +299,45 @@ class Contract(unittest.TestCase):
             ))
 
     def test_global_contract_negative(self):
-        schema = j(resolve_chart("access", PATHS) / "values.schema.json")
+        schema = j(C / "generators/gitops-repo/v0/values.schema.json")["definitions"]["globalContract"]
         for values in [
             {"global": {"platform": {"availability": {"replicas": 0}}}},
             {"global": {"platform": {"security": {"tenantPolicy": "privileged"}}}},
         ]:
             with self.assertRaises(ValidationError):
-                Draft7Validator(schema).validate(values)
+                Draft7Validator(schema).validate(values["global"])
+
+    def test_standalone_projection_accepts_unknown_global_fields_but_rejects_bad_consumed_types(self):
+        schema = j(resolve_chart("applications", PATHS) / "values.schema.json")
+        global_schema = schema["properties"]["global"]
+        validator = Draft7Validator(global_schema)
+        validator.validate({
+            "legacyTopLevel": {"preserved": True},
+            "platform": {
+                "unconsumedFeature": {"enabled": "legacy"},
+                "scheduling": {"nodeSelector": {"pool": "workers"}},
+            },
+        })
+        for invalid in (
+            {"platform": {"scheduling": {"runtimeClassName": []}}},
+            {"platform": {"security": {"userNamespaces": {"enabled": "yes"}}}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                validator.validate(invalid)
+
+    def test_no_live_legacy_contract_files_or_references(self):
+        legacy_directory = R / "scripts" / "contracts"
+        for filename in ("global" + ".values.yaml", "global" + ".schema.json"):
+            self.assertFalse((legacy_directory / filename).exists())
+        legacy_reference = "scripts/" + "contracts/global."
+        suffixes = {".yaml", ".yml", ".json", ".py", ".sh", ".tpl", ".md"}
+        for path in R.rglob("*"):
+            if not path.is_file() or path.suffix not in suffixes:
+                continue
+            if any(part in {".git", ".kilo"} or part.startswith("tmpcharts-") for part in path.parts):
+                continue
+            with self.subTest(path=path.relative_to(R)):
+                self.assertNotIn(legacy_reference, path.read_text(encoding="utf-8"))
 
     def test_lock_audit_rejects_untracked_files(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -276,7 +363,9 @@ class Contract(unittest.TestCase):
             self.assertIn("Chart version graph consistent", result.stdout)
 
             access = build_index(root / "charts")["access"] / "Chart.yaml"
-            access.write_text(access.read_text().replace("version: 0.1.2", "version: 0.1.3", 1))
+            current = y(access)["version"]
+            next_version = _next_patch(current)
+            access.write_text(access.read_text().replace(f"version: {current}", f"version: {next_version}", 1))
             result = subprocess.run(
                 [sys.executable, "scripts/version-charts.py", "--base", "HEAD", "--check"],
                 cwd=root,
@@ -284,7 +373,10 @@ class Contract(unittest.TestCase):
                 capture_output=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("First-release version mismatch for access: expected 0.1.2, found 0.1.3", result.stderr)
+            self.assertIn(
+                f"First-release version mismatch for access: expected {current}, found {next_version}",
+                result.stderr,
+            )
 
     def test_versioning_accepts_explicitly_retired_source_roots_in_baseline(self):
         with tempfile.TemporaryDirectory() as temporary:

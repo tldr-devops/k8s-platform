@@ -177,7 +177,7 @@ All requirements below are **Proposed**. Priority indicates review order, not an
 - **Responsibility:** Consumer platform operator configures schedules/ObjectStores and tests restores; organization approves RPO/RTO/retention.
 - **Priority:** High.
 - **Acceptance scenarios:** (1) `backup.retention: 30d` is treated only as the current shared template default, not an approved production target. (2) Consumer configures a real backend and Secret references separately. (3) A restore result is checked against organization-approved recovery objectives.
-- **Evidence status:** `described` for template values and provider-specific requirements; `not checked` for backup/restore. `scripts/contracts/global.values.yaml` has `backup.required: true`, `retention: 30d`, and `storageLocation: default`. Relates to FR-12.
+- **Evidence status:** `described` for template values and provider-specific requirements; `not checked` for backup/restore. `charts/generators/gitops-repo/v0/values.yaml` has `backup.required: true`, `retention: 30d`, and `storageLocation: default`. Relates to FR-12.
 
 #### PR-18 — Maintain provider-specific restore procedures
 
@@ -241,7 +241,7 @@ All requirements below are **Proposed**. Priority indicates review order, not an
 - **Responsibility:** Organization owns qualification/acceptance; consumer platform operator runs the tests; QA reviews evidence.
 - **Priority:** High.
 - **Acceptance scenarios:** (1) Required live test list and success criteria are approved. (2) Hosted CI results are inspected separately from workflow definitions. (3) Results include applicable SLO/SLI/RPO/RTO and unresolved-risk decisions. (4) No production certification is inferred from local tests.
-- **Evidence status:** `executed` for local `make validate` (78 tests passed; 2 DNS runtime tests skipped); `not checked` for hosted run history or a production environment. CI defines selected kind/runtime tests, and `.github/workflows/observability.yaml` defines an OTLP check. Relates to FR-14.
+- **Evidence status:** Local checks are recorded in [progress](implementation/progress.md); hosted run history and production qualification remain unverified here. CI defines selected kind/runtime tests, and `.github/workflows/observability.yaml` defines an OTLP check. Relates to FR-14.
 
 #### PR-25 — Govern per-chart versions and contract changes
 
@@ -250,6 +250,20 @@ All requirements below are **Proposed**. Priority indicates review order, not an
 - **Priority:** Medium.
 - **Acceptance scenarios:** (1) Chart version is valid and incremented according to package compatibility/change policy. (2) Package name is unique. (3) Changed content receives a new chart version. (4) Version propagation and parent lock changes are reviewed for local dependencies. (5) Branch protection ensures required version checks cannot be skipped by an unreviewed direct push.
 - **Evidence status:** `described` for per-chart version checks; `not checked` for branch protection and registry tag immutability. `ci.yaml` runs version propagation only for pull requests. Relates to FR-02/FR-15.
+
+## Operational qualification gates
+
+These are proposed acceptance gates for the applicable deployment, not current runtime evidence. Platform maintainers own versioned interfaces, documented prerequisites, package provenance, supported combinations and reproducible checks. Consumer operators own infrastructure, selected topology, effective policy, access, data and change execution; the consumer service owner signs off on risk, objectives and evidence for the installation.
+
+| Gate | Platform-owned artifact | Consumer-owned acceptance evidence |
+| --- | --- | --- |
+| Compatibility (PR-12, PR-24, PR-25) | Matrix and versioned prerequisites for Kubernetes/API, CRDs, controller, provider and chart versions; smoke and negative tests. | Record exact pins, topology, dependencies and capabilities; validate manifests against target APIs and exercise readiness, access, isolation and enabled integrations. |
+| Supply chain (PR-09, PR-10, PR-11) | Document approved sources, reviewed locks, source-to-artifact mapping and publication evidence. | Verify artifact/digest and image identities, review transitive dependencies and vulnerabilities, record approvals and time-bounded exceptions. An allowlist alone is not provenance. |
+| Upgrade (PR-13, PR-14, PR-25) | Change/compatibility notes, supported upgrade order, rollback boundaries and known irreversible changes. | Diff resources, ownership and APIs; rehearse exact source/target versions; prove backups and roll back or restore on agreed health/integrity thresholds. Stop on unknown compatibility or unsafe data changes. |
+| Backup and restore (PR-17, PR-18, PR-20) | Provider-specific guidance for captured data and metadata, required keys/access, restore order and known exclusions. | Configure and monitor backups, verify access and integrity, then restore into a clean isolated target and check application transactions, data integrity and observed recovery against approved objectives. |
+| Migration and removal (PR-14, PR-18, PR-20) | Document identity, data/schema compatibility, reclaim/prune behavior and handoff limits. | Inventory ownership and retained volumes, rehearse copy/restore and cutover, quiesce or fence writes, verify integrity, preserve source/backup until approved, and stop if rollback, retention or exclusive ownership is uncertain. |
+
+Minimum evidence packet: versioned inventory and owner map, compatibility decision, sanitized configuration and artifact identities, operating runbook (health, alerts, escalation, upgrade, backup, restore, rollback and removal), test results with target and scope, and explicit risk/exception sign-off. Confirm support per exact version, topology, provider, delivery path and test dimension (render, API, runtime, integration, upgrade, recovery); a planned or skipped check is not a pass. Single-node, multi-node and multi-cluster deployments are different qualification scopes, none automatically HA. SLO, RTO, RPO, retention and capacity are consumer-approved, not universal defaults. See the [scenario catalog](03-user-scenarios.md) for the applicable checks.
 
 ## 3. Conditional HA/DR modes
 
@@ -323,7 +337,7 @@ The production requirements inherit ASM-01–ASM-06 from [the architecture overv
 | PR-04 | `docs/authentication.md`, `tests/test_auth_render.py` | Local render tests only; no live login/MFA. |
 | PR-05 | `docs/security.md`, `charts/capabilities/tenants/v0/README.md` | Consumer break-glass procedure is not supplied. |
 | PR-06 | `docs/security.md`, `.github/workflows/ci.yaml` | No data-plane test executed in this review. |
-| PR-07 | `docs/settings.md`, `scripts/contracts/global.schema.json` | Schema/render checks do not prove external route behavior. |
+| PR-07 | `docs/settings.md`, `charts/generators/gitops-repo/v0/values.schema.json` | Schema/render checks do not prove external route behavior. |
 | PR-08 | `docs/security.md` | No live egress policy test. |
 | PR-09 | `.github/workflows/publish.yaml`, `scripts/check-locks.sh`, `docs/release-and-security-updates.md` | Workflow definition only; no artifact was published or registry checked in this review. |
 | PR-10 | `.github/workflows/ci.yaml`, `.github/workflows/publish.yaml`, `docs/release-and-security-updates.md` | Branch/environment protection and named reviewers are external. |
@@ -331,14 +345,14 @@ The production requirements inherit ASM-01–ASM-06 from [the architecture overv
 | PR-12 | `docs/lifecycle.md`, composition READMEs, `.github/workflows/ci.yaml` | No general consumer rollout or hosted run checked. |
 | PR-13 | `docs/release-and-security-updates.md` | Consumer rollout was not observed. |
 | PR-14 | `README.md`, `docs/lifecycle.md`, composition READMEs | No live rollback/ownership handoff. |
-| PR-15 | `scripts/contracts/global.values.yaml`, `docs/catalog.md`, `.github/workflows/observability.yaml` | No SLO/production telemetry coverage. |
+| PR-15 | `charts/generators/gitops-repo/v0/values.yaml`, `docs/catalog.md`, `.github/workflows/observability.yaml` | No SLO/production telemetry coverage. |
 | PR-16 | `.github/workflows/observability.yaml` | OTLP ingestion test definition is not alert/escalation evidence. |
-| PR-17 | `scripts/contracts/global.values.yaml`, `docs/lifecycle.md` | No backup or restore run performed. |
+| PR-17 | `charts/generators/gitops-repo/v0/values.yaml`, `docs/lifecycle.md` | No backup or restore run performed. |
 | PR-18 | `docs/operator-selection.md`, `docs/lifecycle.md` | Provider selection is not provider-specific restore evidence. |
 | PR-19 | `tests/fixtures/bundles/minimal-single-node.yaml` (CI-only), `docs/lifecycle.md` | No HA/failure-domain test. |
 | PR-20 | `README.md`, `docs/lifecycle.md` | No DR or ownership transfer executed. |
 | PR-21 | No catalog source; consumer runbook is a gap | Organization/consumer-owned. |
-| PR-22 | `docs/security.md`, `docs/lifecycle.md`, `scripts/contracts/global.values.yaml` | Defaults are not capacity/cost guarantees. |
+| PR-22 | `docs/security.md`, `docs/lifecycle.md`, `charts/generators/gitops-repo/v0/values.yaml` | Defaults are not capacity/cost guarantees. |
 | PR-23 | `docs/security.md`, `tests/ci-security-admission.py` | Audit retention/compliance are external; API tests not run here. |
 | PR-24 | `Makefile`, `ci/README.md`, `.github/workflows/`, `ci/matrix.json` | Local `make validate` result only; no hosted/production result checked. |
 | PR-25 | `scripts/version-charts.py`, `.github/workflows/ci.yaml`, `docs/release-and-security-updates.md` | Version step is PR-only; branch protection/tag immutability are external. |

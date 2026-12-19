@@ -33,6 +33,18 @@ data:
   {{- $delivery := $cluster.delivery -}}
   {{- $bundle := index $.Values.bundles $cluster.name -}}
   {{- $bundleEnabled := and $bundle $bundle.enabled -}}
+  {{- $defaultsValues := dict -}}
+  {{- $defaultsFileName := "platform-apps-defaults.yaml" -}}
+  {{- if $bundleEnabled -}}
+    {{- $bundleDefaults := default dict $bundle.defaults -}}
+    {{- $clusterGlobal := deepCopy $.Values.global -}}
+    {{- $_ := set $clusterGlobal "clusterName" $cluster.name -}}
+    {{- $clusterGlobal = include "gitopsRepo.mergeGlobal" (dict "base" $clusterGlobal "overlay" (default dict $bundleDefaults.global)) | fromYaml -}}
+    {{- $defaultsValues = dict
+      "global" $clusterGlobal
+      "namespaceDefaults" (default dict $bundleDefaults.namespaceDefaults)
+      "unitDefaults" (default dict $bundleDefaults.unitDefaults) -}}
+  {{- end -}}
   {{- $clusterData := dict "name" $cluster.name "server" $cluster.server "delivery" $delivery -}}
   {{- if $bundleEnabled -}}
     {{- $bundleSummary := dict "enabled" true "release" $bundle.release "namespace" $bundle.namespace -}}
@@ -46,6 +58,7 @@ data:
       {{- $bundleResourceName := printf "pa-%s" $cluster.name -}}
       {{- $bundleFileName := "platform-apps.yaml" -}}
       {{- $resourceNames = append $resourceNames $bundleFileName -}}
+      {{- printf "    %s/%s\t%s\n" $argoPath $defaultsFileName ((toYaml $defaultsValues) | b64enc) -}}
       {{- $chartDelivery := dict "controller" "argo" "namespace" $delivery.namespace "project" $delivery.project -}}
       {{- $chartCluster := dict "name" $cluster.name "server" $cluster.server "delivery" $chartDelivery -}}
       {{- $chartValues := dict "enabled" true "clusters" (list $chartCluster) -}}
@@ -58,7 +71,8 @@ data:
       {{- if hasKey $bundle.values "applications" -}}
         {{- $_ := set $chartValues "applications" $bundle.values.applications -}}
       {{- end -}}
-      {{- $helm := dict "releaseName" $bundle.release "values" (toYaml $chartValues) -}}
+      {{- $defaultsValueFile := printf "$clusterDefaults/%s/%s" $argoPath $defaultsFileName -}}
+      {{- $helm := dict "releaseName" $bundle.release "valueFiles" (list $defaultsValueFile) "values" (toYaml $chartValues) -}}
       {{- $appSource := dict "repoURL" $bundle.source.url -}}
       {{- if eq $bundle.source.type "git-helm" -}}
         {{- $_ := set $appSource "targetRevision" $bundle.source.revision -}}
@@ -68,9 +82,10 @@ data:
         {{- $_ := set $appSource "targetRevision" $bundle.source.version -}}
       {{- end -}}
       {{- $_ := set $appSource "helm" $helm -}}
+      {{- $valuesSource := dict "repoURL" $.Values.repository.url "targetRevision" $.Values.repository.branch "ref" "clusterDefaults" -}}
       {{- $appMetadata := dict "name" $bundleResourceName "namespace" $delivery.namespace -}}
       {{- $destination := dict "server" $cluster.server "namespace" $bundle.namespace -}}
-      {{- $appSpec := dict "project" $delivery.project "source" $appSource "destination" $destination -}}
+      {{- $appSpec := dict "project" $delivery.project "sources" (list $appSource $valuesSource) "destination" $destination -}}
       {{- $application := dict "apiVersion" "argoproj.io/v1alpha1" "kind" "Application" "metadata" $appMetadata "spec" $appSpec -}}
       {{- printf "    %s/%s\t%s\n" $argoPath $bundleFileName ((toYaml $application) | b64enc) -}}
     {{- end -}}
@@ -79,7 +94,8 @@ data:
     {{- if $.Values.catalog.argoBootstrap.enabled -}}
       {{- $rootName := printf "%s-root" $cluster.name | trunc 63 | trimSuffix "-" -}}
       {{- $rootMetadata := dict "name" $rootName "namespace" $delivery.namespace -}}
-      {{- $rootSource := dict "repoURL" $.Values.repository.url "targetRevision" $.Values.repository.revision "path" $argoPath -}}
+      {{- $rootRevision := default $.Values.repository.revision $.Values.repository.branch -}}
+      {{- $rootSource := dict "repoURL" $.Values.repository.url "targetRevision" $rootRevision "path" $argoPath -}}
       {{- $rootDestination := dict "server" $delivery.controlPlaneServer "namespace" $delivery.namespace -}}
       {{- $rootSpec := dict "project" $delivery.project "source" $rootSource "destination" $rootDestination -}}
       {{- $rootManifest := dict "apiVersion" "argoproj.io/v1alpha1" "kind" "Application" "metadata" $rootMetadata "spec" $rootSpec -}}
@@ -90,6 +106,8 @@ data:
     {{- if $bundleEnabled -}}
       {{- $resourceName := printf "pa-%s" $cluster.name -}}
       {{- $sourceName := printf "%s-source" $resourceName -}}
+      {{- $defaultsConfigMapName := printf "%s-defaults" $resourceName | trunc 63 | trimSuffix "-" -}}
+      {{- printf "    %s/%s\t%s\n" $fluxPath $defaultsFileName ((toYaml $defaultsValues) | b64enc) -}}
       {{- $chartDelivery := dict "controller" "flux" "namespace" $delivery.namespace "interval" $delivery.interval -}}
       {{- $chartCluster := dict "name" $cluster.name "server" $cluster.server "delivery" $chartDelivery -}}
       {{- $chartValues := dict "enabled" true "clusters" (list $chartCluster) -}}
@@ -110,7 +128,8 @@ data:
         {{- $chartSource := dict "kind" "GitRepository" "name" $sourceName "namespace" $delivery.namespace -}}
         {{- $chartSpec := dict "chart" $bundle.source.path "sourceRef" $chartSource -}}
         {{- $chart := dict "spec" $chartSpec -}}
-        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "values" $chartValues -}}
+        {{- $valuesFrom := list (dict "kind" "ConfigMap" "name" $defaultsConfigMapName "valuesKey" "values.yaml") -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "valuesFrom" $valuesFrom "values" $chartValues -}}
         {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
         {{- printf "    %s/%s-gitrepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $gitRepository) | b64enc) -}}
         {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
@@ -123,7 +142,8 @@ data:
         {{- $chartSource := dict "kind" "HelmRepository" "name" $sourceName "namespace" $delivery.namespace -}}
         {{- $chartSpec := dict "chart" $bundle.source.chart "version" $bundle.source.version "sourceRef" $chartSource -}}
         {{- $chart := dict "spec" $chartSpec -}}
-        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "values" $chartValues -}}
+        {{- $valuesFrom := list (dict "kind" "ConfigMap" "name" $defaultsConfigMapName "valuesKey" "values.yaml") -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chart" $chart "valuesFrom" $valuesFrom "values" $chartValues -}}
         {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
         {{- printf "    %s/%s-helmrepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRepository) | b64enc) -}}
         {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
@@ -134,7 +154,8 @@ data:
         {{- $ociSpec := dict "interval" $delivery.interval "provider" "generic" "url" $bundle.source.url "ref" (dict "digest" $bundle.source.digest) "layerSelector" (dict "mediaType" "application/vnd.cncf.helm.chart.content.v1.tar+gzip" "operation" "copy") -}}
         {{- $ociRepository := dict "apiVersion" "source.toolkit.fluxcd.io/v1" "kind" "OCIRepository" "metadata" $ociMetadata "spec" $ociSpec -}}
         {{- $chartRef := dict "kind" "OCIRepository" "name" $sourceName "namespace" $delivery.namespace -}}
-        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chartRef" $chartRef "values" $chartValues -}}
+        {{- $valuesFrom := list (dict "kind" "ConfigMap" "name" $defaultsConfigMapName "valuesKey" "values.yaml") -}}
+        {{- $releaseSpec := dict "interval" $delivery.interval "releaseName" $bundle.release "targetNamespace" $bundle.namespace "chartRef" $chartRef "valuesFrom" $valuesFrom "values" $chartValues -}}
         {{- $helmRelease := dict "apiVersion" "helm.toolkit.fluxcd.io/v2" "kind" "HelmRelease" "metadata" $releaseMetadata "spec" $releaseSpec -}}
         {{- printf "    %s/%s-ocirepository.yaml\t%s\n" $fluxPath $resourceName ((toYaml $ociRepository) | b64enc) -}}
         {{- printf "    %s/%s-helmrelease.yaml\t%s\n" $fluxPath $resourceName ((toYaml $helmRelease) | b64enc) -}}
@@ -142,7 +163,13 @@ data:
         {{- $resourceNames = append $resourceNames (printf "%s-helmrelease.yaml" $resourceName) -}}
       {{- end -}}
     {{- end -}}
-    {{- $kustomization := dict "apiVersion" "kustomize.config.k8s.io/v1beta1" "kind" "Kustomization" "resources" $resourceNames -}}
+    {{- $kustomization := dict "apiVersion" "kustomize.config.k8s.io/v1beta1" "kind" "Kustomization" "namespace" $delivery.namespace "resources" $resourceNames -}}
+    {{- if $bundleEnabled -}}
+      {{- $generator := dict "name" (printf "pa-%s-defaults" $cluster.name | trunc 63 | trimSuffix "-") "files" (list (printf "values.yaml=%s" $defaultsFileName)) -}}
+      {{- $kustomization = mergeOverwrite $kustomization (dict
+        "configMapGenerator" (list $generator)
+        "generatorOptions" (dict "disableNameSuffixHash" true "labels" (dict "reconcile.fluxcd.io/watch" "Enabled"))) -}}
+    {{- end -}}
     {{- printf "    %s/kustomization.yaml\t%s\n" $fluxPath ((toYaml $kustomization) | b64enc) -}}
   {{- end -}}
 {{- end -}}

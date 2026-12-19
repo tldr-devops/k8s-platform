@@ -8,6 +8,12 @@ chart index identifies Collector Contrib `0.166.0` as the application version.
 `Chart.lock` is generated with Helm and must be refreshed with
 `helm dependency update` after changing either dependency.
 
+The chart defaults keep the node DaemonSet's Linux selector and `Exists`
+toleration, while `gateway.nodeSelector` and `gateway.tolerations` default to
+empty values. Only `global.clusterName` and `global.environment` are copied into
+this standalone chart's defaults/schema; extra legacy global input remains
+accepted but unused values are not defaulted here.
+
 Both components are disabled by default. Enable them together after supplying
 the backend endpoint and creating its referenced Secret in the release
 namespace:
@@ -95,6 +101,17 @@ queues are in memory; a gateway restart can lose data still queued there.
 Persistent node log checkpoints and the gateway Deployment have separate
 lifecycle/retention behavior. Plan backend retention and any deliberate
 checkpoint cleanup independently.
+
+## Platform defaults adapter
+
+When this chart is explicitly selected in `platform-apps` with
+`platformDefaults: telemetry-agent-standalone`, the adapter projects cluster
+and environment enrichment and maps the canonical scheduling selector and
+tolerations to the gateway Deployment only. The node DaemonSet keeps its
+Linux/`Exists` defaults unless the application's own values override them.
+Ordinary standalone Helm releases do not receive the platform contract
+automatically; configure `gateway.nodeSelector` and `gateway.tolerations`
+directly when required.
 
 ## Upstream references
 

@@ -149,7 +149,16 @@ def bootstrap_baseline(base):
             continue
         if versions.keys() - {INITIAL[:2]}:
             raise ValueError('Initial platform-apps history must contain only the initial line')
-        check_transition(old, versions, {key for key in sources if sources[key] != baseline.get(key)})
+        changed = {key for key in sources if sources[key] != baseline.get(key)}
+        if old and versions == old:
+            # Historical commits may prepare the next source version while the
+            # chart coordinate stays unchanged. Keep those changes pending
+            # against the last released snapshot; the final candidate check
+            # must still consume them with the exact next version.
+            check_transition(old, versions, set())
+        else:
+            check_transition(old, versions, changed)
+            old, baseline = versions, sources
         for key, files in sources.items():
             check_inputs(f'{commit}:{PACKAGE}/{key[0]}/{key[1]}', files, committed=True)
         history = git('show', f'{commit}:CHANGELOG.md').decode()
@@ -164,7 +173,7 @@ def bootstrap_baseline(base):
                 'show', f'{commit}:{note}'
             ) != release_notes(history, version).encode():
                 raise ValueError(f'{commit}: missing or stale committed release note: {note}')
-        old, baseline, previous = versions, sources, history
+        previous = history
     return old, baseline, previous, released
 
 

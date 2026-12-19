@@ -1,0 +1,41 @@
+# Render-only example for a separate, sandbox-only applications release.
+# Replace the placeholder image and node label after verifying the runtime.
+enabled: true
+global:
+  platform:
+    security:
+      userNamespaces:
+        enabled: true
+    scheduling:
+      runtimeClassName: runsc
+      nodeSelector:
+        kubernetes.io/os: linux
+        platform.example.org/runtime: gvisor
+jobs:
+  sandbox-smoke:
+    namespace: example-sandbox
+    spec:
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sandbox
+              image: registry.example.invalid/sandbox-demo:example-only
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi

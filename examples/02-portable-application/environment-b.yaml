@@ -1,0 +1,28 @@
+deployments:
+  web:
+    namespace: environment-b
+    spec:
+      template:
+        spec:
+          containers:
+            - name: web
+              image: example.invalid/portable-web:replace-me
+              env:
+                - name: DATABASE_HOST
+                  value: postgres.example.invalid
+                - name: DATABASE_PORT
+                  value: "5432"
+                - name: DATABASE_NAME
+                  value: app
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-credentials-b
+                      key: password
+              volumeMounts:
+                - name: data
+                  mountPath: /var/lib/app
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: app-data-b

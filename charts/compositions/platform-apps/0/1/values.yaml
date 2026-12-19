@@ -1,4 +1,6 @@
 enabled: false
+namespaceDefaults: {}
+unitDefaults: {}
 global:
   clusterName: example
   environment: production
@@ -160,6 +162,72 @@ catalog:
       url: ''
       revision: ''
       path: charts/crds/gateway-crds/v1
+    values: {}
+  security:
+    enabled: false
+    name: security
+    namespace: security
+    release: security
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/capabilities/security/v0
+    values: {}
+  tenants:
+    enabled: false
+    name: tenants
+    namespace: tenants
+    release: tenants
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/capabilities/tenants/v0
+    values: {}
+  access:
+    enabled: false
+    name: access
+    namespace: access
+    release: access
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/capabilities/access/v0
+    values: {}
+  delivery:
+    enabled: false
+    name: delivery
+    namespace: argocd
+    release: delivery
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/capabilities/delivery/v3
+    values: {}
+  postgresql:
+    enabled: false
+    name: authentik-database
+    namespace: access
+    release: authentik-database
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/instances/postgresql/v18
+    values: {}
+  networking:
+    enabled: false
+    name: networking
+    namespace: networking
+    release: networking
+    source:
+      type: git-helm
+      url: ''
+      revision: ''
+      path: charts/capabilities/networking/v0
     values: {}
   otelCollectorHelmDaemonSet:
     enabled: false

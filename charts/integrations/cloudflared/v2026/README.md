@@ -5,8 +5,13 @@ provision a Cloudflare account/tunnel, or create public DNS records.
 This repository maintains the Helm template; the binary/image is official Cloudflare.
 
 The public Gateway must use a dedicated Envoy Gateway data plane and ClusterIP
-Service. Enabling this adapter with `global.platform.network.gateways.public.driver: cilium`
-fails: the shared Cilium ingress identity is not a per-Gateway isolation boundary.
+Service. This chart's projected standalone global defaults inherit the canonical
+cluster gateway (`driver: cilium`, `serviceType: LoadBalancer`), which is not a
+valid Cloudflared origin and fails when the adapter is enabled. The helper's
+local `envoyGateway`/`ClusterIP` fallbacks apply only when the corresponding
+global values are absent; they do not replace cluster defaults. Set the public
+gateway override explicitly as shown below. Cilium ingress identity is not a
+per-Gateway isolation boundary.
 
 Local mode is the default: a ConfigMap contains an explicit list of public
 hostnames, one Gateway Service origin, and a terminal HTTP 404 rule. `hostnames`
@@ -72,10 +77,20 @@ it. Explicit `0`, `false`, `[]`, `{}` and empty strings are preserved.
 The common single-node setting therefore renders one connector replica with no PDB.
 Topology key and scheduling policy also follow common scheduling settings.
 
-User namespaces are off in the common baseline; enabling them requires a verified
-kernel/container-runtime combination. Local `userNamespaces: false` can exempt this
-connector from an enabled global setting. This is an explicit infrastructure
-compatibility setting, not a waiver of namespace admission policies.
+User namespaces are off in the common baseline; enabling them requires Kubernetes
+>=1.36.0 and a verified kernel/container-runtime combination. When the effective
+setting is true, the chart emits `hostUsers: false` and fails render on older
+versions; there is no fallback. Local `userNamespaces: false` only suppresses
+this chart's field; it is not an exemption from the cluster-wide admission
+default when that secure mode is enabled.
+If the connector is explicitly assigned `runtimeClassName: runsc`, it also
+requires the `platform.example.org/runtime: gvisor` node selector; otherwise
+render fails rather than falling back to another runtime.
+When cluster-wide hostUsers defaulting is enabled, there are no namespace
+exclusions: it sets `hostUsers:false` for Cloudflared Pods too, regardless of
+the local override. A component that cannot run with a user namespace needs a
+reviewed cluster-wide rollback or a future explicitly approved policy change;
+this chart has no per-namespace bypass.
 
 Resources remain tuned for this component: requests 100m/128Mi, limits 1 CPU/256Mi.
 They are intentionally explicit local defaults instead of a uniform global size.

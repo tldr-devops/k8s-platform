@@ -5,6 +5,8 @@
 {{- if and $gw.enabled (or (ne $exposure "public") $.Values.routing.publicEnabled) }}
 {{- if and (eq $gw.driver "cilium") (ne $gw.serviceName (printf "cilium-gateway-%s" $gw.name)) }}{{ fail "Cilium serviceName must be cilium-gateway-<gateway.name>" }}{{ end }}
 {{- if and (eq $exposure "private") (eq $gw.serviceType "NodePort") }}{{ fail "Private Gateway must never expose a NodePort" }}{{ end }}
+{{- if and $.Values.routing.publicEnabled (eq $exposure "public") (eq $gw.serviceType "NodePort") }}{{ fail "Public Gateway must not use a NodePort; use an explicitly reviewed LoadBalancer" }}{{ end }}
+{{- if and $.Values.routing.publicEnabled (eq $exposure "public") (eq $gw.serviceType "LoadBalancer") (empty $gw.sourceRanges) }}{{ fail "A public LoadBalancer requires explicit sourceRanges; open-to-world is not the example default" }}{{ end }}
 {{- if and (eq $gw.driver "cilium") (eq $gw.serviceType "ClusterIP") }}{{ fail "CiliumGatewayClassConfig supports LoadBalancer/NodePort, not ClusterIP; use tailscale LB or envoyGateway for ClusterIP" }}{{ end }}
 {{- if and (eq $exposure "private") (eq $gw.serviceType "LoadBalancer") (ne $gw.loadBalancerClass "tailscale") (empty $gw.sourceRanges) }}{{ fail "A private LoadBalancer requires explicit sourceRanges and an internal LB configuration, or loadBalancerClass=tailscale" }}{{ end }}
 {{- if and (not $global.tls.enabled) (not $gw.httpEnabled) }}{{ fail "Enable TLS or explicitly enable HTTP for each gateway" }}{{ end }}
@@ -80,10 +82,10 @@ spec:
   {{- with $gw.addresses }}
   addresses: {{ toJson . }}
   {{- end }}
-  {{- if or $gw.annotations (eq $exposure "private") }}
+  {{- if or $gw.annotations (and (eq $exposure "private") (eq $gw.loadBalancerClass "tailscale")) }}
   infrastructure:
     annotations:
-      {{- if eq $exposure "private" }}
+      {{- if and (eq $exposure "private") (eq $gw.loadBalancerClass "tailscale") }}
       tailscale.com/hostname: {{ printf "%s-gateway-private" $.Values.global.clusterName | quote }}
       {{- end }}
       {{- with $gw.annotations }}

@@ -2,11 +2,10 @@ apiVersion: v2
 name: security
 description: Certificate, admission policy and Kyverno ClusterPolicy resources; cert-manager remains the pinned OCI subchart while Kyverno and Trivy Operator are installed as named platform-apps catalog pins
 type: application
-version: 0.1.1
+version: 0.3.0
 kubeVersion: '>=1.34.0-0 <1.37.0-0'
 dependencies:
 - name: cert-manager
   version: 1.21.3
   repository: oci://quay.io/jetstack/charts
   condition: features.certManager.enabled
-  alias: certManager

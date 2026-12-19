@@ -4,6 +4,7 @@ enabled: true
 repository:
   url: https://git.example.invalid/example-org/gitops-repo
   revision: 0123456789abcdef0123456789abcdef01234567
+  branch: main
 catalog:
   argoBootstrap:
     enabled: true

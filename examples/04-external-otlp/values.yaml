@@ -1,0 +1,27 @@
+deployments:
+  instrumented:
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: instrumented
+      template:
+        metadata:
+          labels:
+            app: instrumented
+        spec:
+          containers:
+            - name: app
+              image: registry.example.invalid/instrumented-app:1.0.0
+              env:
+                - name: OTEL_SERVICE_NAME
+                  value: instrumented-app
+                - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                  value: https://otlp.example.invalid
+                - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                  value: http/protobuf
+                - name: OTEL_EXPORTER_OTLP_HEADERS
+                  valueFrom:
+                    secretKeyRef:
+                      name: otlp-auth
+                      key: headers

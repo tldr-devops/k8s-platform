@@ -9,6 +9,13 @@ Two independent optional connections are available:
 
 No component is enabled by default. Public and private routes are not combined in one Gateway. Enabling VPN does not replace Authentik/OIDC and RBAC of applications. There is no repository-wide connectivity profile: enable Tailscale in the `connectivity` namespace through the reviewed `platform-apps` recipe, and configure cloudflared through its separate chart values and release. The GitOps adapter places Tailscale in `connectivity` and the tunnel connector in `public-tunnels`. For direct Helm installation, also use separate releases and namespaces: privileged proxy pods and the public tunnel Secret must not share an access scope with tenant applications. There is no combined `connectivity` chart; install the Tailscale operator and the cloudflared connector as separate releases and review release ownership and CRDs before any cutover from a previously installed package.
 
+The opt-in Argo-only secure example is an exception to the generic default: it
+does not enable the Tailscale recipe or cloudflared. It clears the private
+Gateway's `loadBalancerClass` and emits Cilium LoadBalancer source ranges for
+both Gateway objects. The committed TEST-NET ranges are deliberately
+non-routable examples; a cluster operator must replace them and verify Cilium
+LB-IPAM/provider policy before expecting private or public reachability.
+
 ## Implemented components
 
 ### Tailscale

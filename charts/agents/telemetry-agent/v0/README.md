@@ -11,6 +11,27 @@ See `values.yaml` and `values.schema.json` for configuration. The chart-owned
 synthetic Collector example is [`examples/collector.yaml`](examples/collector.yaml);
 its `.invalid` endpoints are placeholders, not consumer endpoints.
 
+## Platform defaults and scheduling
+
+The chart's standalone defaults include only the shared global keys consumed by
+its templates: `clusterName`, `environment`, and the three exporter endpoint or
+Secret-reference fields under `global.platform.telemetry`. Legacy additional
+global input remains accepted, but no bulk common contract is copied into this
+chart's defaults or schema.
+
+When explicitly selected as a `platform-apps` component with
+`platformDefaults: telemetry-agent`, the adapter projects cluster/environment
+enrichment and the supported telemetry endpoint/Secret references. Shared
+`platform.scheduling.nodeSelector` and `tolerations` are projected only into
+the cluster collector Deployment. The node DaemonSet retains its existing
+`kubernetes.io/os: linux` selector and `Exists` toleration defaults; explicit
+`agent` settings remain higher priority.
+
+For standalone Helm use, set `cluster.nodeSelector` and `cluster.tolerations`
+directly if placement of the cluster collector must differ. The shared
+`global.platform.scheduling` object is not automatically applied outside the
+explicit platform-apps adapter.
+
 ## Data flow
 
 - The taint-tolerant Linux node DaemonSet tails container logs and collects

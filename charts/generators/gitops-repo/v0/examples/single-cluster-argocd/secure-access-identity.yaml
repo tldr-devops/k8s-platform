@@ -1,0 +1,54 @@
+# Stage 4. Prepare the Authentik Blueprint ConfigMap and narrow Cilium policies
+# before installing Authentik. `argocd-oidc` is a Secret reference, not a value.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        access:
+          enabled: true
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 89abcdef0123456789abcdef0123456789abcdef
+          values:
+            enabled: true
+            global:
+              clusterName: secure-example
+              environment: production
+              platform:
+                identity:
+                  enabled: true
+                  provider: authentik
+                  namespace: access
+                  baseURL: https://auth.apps.example.invalid
+                  issuerURL: ""
+                  clientId: argocd
+                  argocd:
+                    namespace: argocd
+                    url: https://argo.apps.example.invalid
+                    clientId: argocd
+                    applicationSlug: argocd
+                    adminsGroup: platform-admins
+                    viewersGroup: platform-viewers
+                    projects: [platform]
+                    clientSecretRef:
+                      name: argocd-oidc
+                      key: clientSecret
+                    rootCA: ""
+                network:
+                  gateways:
+                    private:
+                      enabled: true
+                    public:
+                      enabled: false
+            identity:
+              enabled: true
+              namespaceOverride: access
+              authentikRelease: authentik
+            networkPolicy:
+              enabled: true
+              database:
+                enabled: true
+                clusterName: authentik-db
+                namespace: access
+                operatorNamespace: cnpg-system
+                backupHosts: [objects.example.invalid]

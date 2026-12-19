@@ -3,10 +3,10 @@
 > Historical decision. For the current source layout and delivery model see [the catalog](../catalog.md).
 >
 > The inventory table below records the accepted plan at decision time; it is
-> not the current package list. The current catalog has 23 local chart roots, with
-> `platform-apps` as the sole application composition and `gitops-repo` as an
-> optional structure generator. Provider-specific composition charts were
-> retired; there is no native Helm umbrella or Crossplane composition.
+> not the current package list. Role-based grouping remains in force. See
+> [ADR-0005](0005-application-first-platform.md) for the application-first product
+> scope and [ADR-0007](0007-delivery-and-reconciliation-ownership.md) for the
+> current delivery topology.
 
 
 **Status:** Accepted for role-based grouping. The historical inventory and top-level layout guidance are superseded by the chart-first layout described below. [ADR-0003](0003-provider-specific-composition-charts.md) and [ADR-0004](0004-helpers-chart-identity.md) record intermediate refinements.
@@ -33,7 +33,7 @@ grouping directories are not charts.
 | `components/workloads/application` | Generic stateless workload chart. |
 | `components/agents/telemetry-agent` | Telemetry collection agent. |
 | `components/integrations/cloudflared` | Cloudflare tunnel integration chart. |
-| `capabilities/{access,applications,autoscaling,backup,connectivity,databases,delivery,messaging,networking,object-storage,observability,registry,secrets,security,storage,tenants}` | The 16 capability charts in the accepted plan, owning dependency selection, feature gates, and capability values. Current [`applications`](../../charts/capabilities/applications/v0/Chart.yaml#L7-L12) aliases the `application` workload dependency as `workload`; the two are distinct chart packages. |
+| `capabilities/{access,applications,autoscaling,backup,connectivity,databases,delivery,messaging,networking,object-storage,observability,registry,secrets,security,storage,tenants}` | The 16 capability charts in the accepted plan, owning dependency selection, feature gates, and capability values. The plan separated the `applications` capability and `application` workload package; that dependency layout is historical. |
 | `compositions/helm/platform` | Native Helm umbrella in the accepted plan; this root is not in the current catalog. |
 | `compositions/argocd/platform-argocd` | Argo CD App-of-Apps composition in the accepted plan; the current composition uses a different root. |
 | `compositions/fluxcd/platform-fluxcd` | Flux OCI source and Helm release graph in the accepted plan; the current composition uses a different root. |
@@ -43,17 +43,19 @@ Do not add an `adapters/` subtree, empty role directories, or new local wrappers
 
 Keep the component and capability model. Provider compositions project native capability values rather than owning a second dependency inventory; their ownership and ordering contracts are specified in [ADR-0003](0003-provider-specific-composition-charts.md). In plain Helm, operators and stateful instances can be separate releases; wait for CRDs and controllers before instances. Neither nesting nor a single umbrella release guarantees readiness or separate ownership. Do not introduce forced upgrades or automatic pruning of persistent services.
 
-Preserve `vendor/` CRDs: chart deployments rely on those CRDs, and [CI installs the pinned Gateway API bundle](../../.github/workflows/ci.yaml#L76). Preserve `tests/fixtures/` and top-level `integrations/`; the latter is distinct from chart roots under `charts/integrations/`.
+Original plan: preserve `vendor/` CRDs, `tests/fixtures/` and top-level `integrations/`; the latter was distinct from chart roots under `charts/integrations/`. See the later chart-first status below.
 
 ### Current status after chart-first cleanup
 
 The subsequent platform-engineering adoption migration supersedes that earlier
 top-level layout guidance: the root package catalog, examples, integrations and
-profiles are retired; common contract inputs live under `scripts/contracts/`;
-the CRD payload remains chart-owned under `charts/crds/gateway-crds/`, with its
-source metadata and licenses beside the package. Cross-chart values and
-smoke-only overlays live under `tests/fixtures/`; they are not installable
-profiles. Runtime chart templates and tracked dependency locks are retained.
+profiles are retired; the canonical common defaults and schema are packaged in
+`charts/generators/gitops-repo/v0/values.yaml` and `values.schema.json`, then
+projected to chart-specific consumers by `scripts/sync-common.py`. The CRD
+payload remains chart-owned under `charts/crds/gateway-crds/`, with its source
+metadata and licenses beside the package. Cross-chart values and smoke-only
+overlays live under `tests/fixtures/`; they are not installable profiles.
+Runtime chart templates and tracked dependency locks are retained.
 
 The migration moved candidate information from `catalog/connectivity.yaml` to [the connectivity documentation](../connectivity.md) and removed the root `catalog/` and `validation/` directories and `VALIDATION.txt`. It also removed the obsolete root `MANIFEST.txt`, which was not an input to chart discovery. [The documentation catalog](../catalog.md) remains the role and domain index.
 

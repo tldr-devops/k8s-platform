@@ -1,0 +1,28 @@
+deployments:
+  web:
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: portable-web
+      template:
+        metadata:
+          labels:
+            app: portable-web
+        spec:
+          containers:
+            - name: web
+              image: example.invalid/portable-web:replace-me
+              env:
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-credentials
+                      key: password
+              volumeMounts:
+                - name: data
+                  mountPath: /var/lib/app
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: app-data

@@ -9,115 +9,416 @@ on:
 permissions:
   contents: read
 jobs:
-  validate:
+  scope:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
     outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
+      event: ${{ steps.scope.outputs.event }}
+      full: ${{ steps.scope.outputs.full }}
+      infrastructure: ${{ steps.scope.outputs.infrastructure }}
+      base_sha: ${{ steps.scope.outputs.base_sha }}
+      head_sha: ${{ steps.scope.outputs.head_sha }}
+      chart_targets: ${{ steps.scope.outputs.chart_targets }}
+      build_targets: ${{ steps.scope.outputs.build_targets }}
+      publish_targets: ${{ steps.scope.outputs.publish_targets }}
+      publish_matrix: ${{ steps.scope.outputs.publish_matrix }}
+      platform_lines: ${{ steps.scope.outputs.platform_lines }}
+      runtime: ${{ steps.scope.outputs.runtime }}
+      kubernetes_matrix: ${{ steps.scope.outputs.kubernetes_matrix }}
+      broker_matrix: ${{ steps.scope.outputs.broker_matrix }}
+      run_brokers: ${{ steps.scope.outputs.run_brokers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: |
-          operator_chart=$(python3 scripts/chart_paths.py rabbitmq-operator)
-          python "$operator_chart/scripts/update-upstream.py" --check
-      - run: bash scripts/ci-install-tools.sh helm coredns
-      - run: python scripts/sync-common.py --check
-      - run: python scripts/update-gateway-crds.py --check
-      - name: Check chart version propagation (PR)
-        if: github.event_name == 'pull_request'
+      - run: bash scripts/ci-install-tools.sh helm
+      - name: Validate local documentation links and catalog inventory
+        run: |
+          python3 scripts/check-doc-links.py
+          python3 -m unittest discover -s tests -p test_catalog.py -v
+          python3 -m unittest discover -s tests -p test_documentation.py -v
+      - name: Compute exact revision scope
+        id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python scripts/version-charts.py --check --base "$BASE"
-      - run: bash scripts/build-charts.sh ci
-      - run: python -m unittest discover -s tests -v
-      - run: bash tests/render.sh
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          args=(--event "$EVENT" --head "$HEAD" --output "$RUNNER_TEMP/ci-scope.json" --github-output "$GITHUB_OUTPUT")
+          if [[ "$EVENT" == pull_request || "$EVENT" == push ]]; then
+            args+=(--base "$BASE")
+          else
+            args+=(--force-full)
+          fi
+          python3 scripts/ci-scope.py "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-scope-evidence
+          path: ${{ runner.temp }}/ci-scope.json
+          retention-days: 30
+
+  chart-checks:
+    needs: scope
+    if: needs.scope.outputs.full == 'true' || needs.scope.outputs.chart_targets != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm
+      - name: Check chart version propagation against exact base
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.event.before, '0000000000000000000000000000000000000000'))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/version-charts.py --check --base "$BASE"
+      - name: Run affected chart dependency, lint, render, and chart-specific tests
+        env:
+          TARGETS: ${{ needs.scope.outputs.chart_targets }}
+        run: python3 scripts/ci-chart-tests.py --targets-json "$TARGETS"
+      - name: Run the complete render suite for explicit full runs
+        if: needs.scope.outputs.full == 'true'
+        run: python3 tests/render.py --output-root "$RUNNER_TEMP/full-corpus"
+      - name: Render changed chart-specific fixtures and strict corpus
+        if: needs.scope.outputs.full != 'true'
+        env:
+          TARGETS: ${{ needs.scope.outputs.chart_targets }}
+        run: >-
+          python3 tests/render.py
+          --targets-json "$TARGETS"
+          --minor 1.36
+          --output-root "$RUNNER_TEMP/chart-render"
+          --known-empty-output "$RUNNER_TEMP/chart-render/known-empty-fixtures.json"
+          --known-unvalidated-output "$RUNNER_TEMP/chart-render/known-unvalidated.json"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: tests/envtest/go.sum
+      - name: Strict envtest for the complete chart corpus
+        if: needs.scope.outputs.full == 'true'
+        run: bash tests/envtest/run.sh --native --render-dir "$RUNNER_TEMP/full-corpus/1.36"
+      - name: Strict envtest for changed chart roots and baseline controls
+        if: needs.scope.outputs.full != 'true'
+        run: |
+          bash tests/envtest/run.sh --native \
+            --render-dir "$RUNNER_TEMP/chart-render/1.36" \
+            --known-empty "$RUNNER_TEMP/chart-render/known-empty-fixtures.json" \
+            --known-unvalidated "$RUNNER_TEMP/chart-render/known-unvalidated.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && needs.scope.outputs.full == 'true'
         with:
           name: helm-locks-and-rendered-tests
           path: |
             charts/*/*/v*/Chart.lock
-            build/render/
-      - id: matrix
-        run: echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("ci/matrix.json")), separators=(",", ":")))')" >> "$GITHUB_OUTPUT"
+            ${{ runner.temp }}/full-corpus/
+          retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && needs.scope.outputs.full != 'true' && needs.scope.outputs.chart_targets != '[]'
+        with:
+          name: targeted-chart-render-tests
+          path: |
+            charts/*/*/v*/Chart.lock
+            ${{ runner.temp }}/chart-render/
+          retention-days: 5
+
+  infrastructure-checks:
+    needs: scope
+    if: needs.scope.outputs.infrastructure == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Check approved operator source metadata
+        run: |
+          operator_chart=$(python3 scripts/chart_paths.py rabbitmq-operator)
+          python "$operator_chart/scripts/update-upstream.py" --check
+      - run: bash scripts/ci-install-tools.sh helm coredns
+      - run: python3 scripts/sync-common.py --check
+      - run: python3 scripts/update-gateway-crds.py --check
+      - name: Verify preserved dependency locks without rendering unrelated charts
+        run: bash scripts/check-locks.sh
+      - run: python -m unittest discover -s tests -p test_contract.py -v
+      - run: python -m unittest discover -s tests -p test_ci_scope.py -v
+      - run: python -m unittest discover -s tests -p test_render_scope.py -v
+      - run: python -m unittest discover -s tests -p test_platform_release.py -v
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: tests/envtest/go.sum
+      - name: Unit-test the envtest harness without rendering chart suites
+        working-directory: tests/envtest
+        run: go test -mod=readonly ./...
+
   kubernetes:
-    needs: validate
+    needs: [scope, chart-checks, infrastructure-checks]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.chart-checks.result == 'success' || needs.chart-checks.result == 'skipped') &&
+      (needs.infrastructure-checks.result == 'success' || needs.infrastructure-checks.result == 'skipped') &&
+      (needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).kubernetes)
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       max-parallel: 2
-      matrix: ${{ fromJson(needs.validate.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.scope.outputs.kubernetes_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - name: Build native chart dependencies for the selected runtime tests
+        if: needs.scope.outputs.full == 'true'
+        run: make build
+      - name: Build only selected runtime chart dependencies
+        if: needs.scope.outputs.full != 'true'
+        env:
+          TARGETS: ${{ needs.scope.outputs.build_targets }}
+        run: python3 scripts/ci-chart-tests.py --build-only --targets-json "$TARGETS"
+      - name: Allocate the job-owned kubeconfig and cluster marker
+        env:
+          KIND_MATRIX_VERSION: ${{ matrix.kubernetes }}
+        run: |
+          ci_run_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ ! "$KIND_MATRIX_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            printf 'Invalid Kubernetes matrix version for owned cluster\n' >&2
+            exit 1
+          fi
+          matrix_id="${KIND_MATRIX_VERSION//./-}"
+          target_id="${ci_run_id}-${matrix_id}"
+          cluster_name="platform-ci-${target_id}"
+          kubeconfig="$RUNNER_TEMP/${cluster_name}.kubeconfig"
+          owner_marker="$RUNNER_TEMP/${cluster_name}.owner"
+          if [[ -e "$kubeconfig" || -L "$kubeconfig" || -e "$owner_marker" || -L "$owner_marker" ]]; then
+            printf 'Refusing pre-existing job target files for %s\n' "$target_id" >&2
+            exit 1
+          fi
+          {
+            printf 'CI_RUN_ID=%s\n' "$ci_run_id"
+            printf 'CI_MATRIX_VERSION=%s\n' "$KIND_MATRIX_VERSION"
+            printf 'CI_MATRIX_ID=%s\n' "$matrix_id"
+            printf 'CI_TARGET_ID=%s\n' "$target_id"
+            printf 'CI_CLUSTER_NAME=%s\n' "$cluster_name"
+            printf 'CI_CONTEXT=kind-platform-ci\n'
+            printf 'CI_KIND_CONTEXT=kind-%s\n' "$cluster_name"
+            printf 'CI_CLUSTER_OWNER_MARKER=%s\n' "$owner_marker"
+            printf 'KUBECONFIG=%s\n' "$kubeconfig"
+          } >> "$GITHUB_ENV"
       - name: Create disposable cluster
         env:
           KIND_IMAGE: ${{ matrix.image }}
-        run: kind create cluster --name platform-ci --image "$KIND_IMAGE" --config ci/kind.yaml --wait 120s
-      - name: Build native chart dependencies
-        run: bash scripts/build-charts.sh
+        run: |
+          clusters="$(kind get clusters)"
+          if python3 -c 'import sys; raise SystemExit(0 if sys.argv[1] in sys.stdin.read().splitlines() else 1)' "$CI_CLUSTER_NAME" <<< "$clusters"; then
+            printf 'Refusing pre-existing kind cluster %s\n' "$CI_CLUSTER_NAME" >&2
+            exit 1
+          fi
+          kind create cluster --name "$CI_CLUSTER_NAME" --kubeconfig "$KUBECONFIG" --image "$KIND_IMAGE" --config ci/kind.yaml --wait 120s
+          python3 - <<'PY'
+          import os
+          import runpy
+
+          recovery = runpy.run_path("tests/ci-postgres-recovery.py")
+          recovery["verify_job_kubeconfig_binding"](
+              run_id=os.environ["CI_RUN_ID"],
+              matrix_id=os.environ["CI_MATRIX_ID"],
+              kubeconfig=os.environ["KUBECONFIG"],
+              owner_marker=os.environ["CI_CLUSTER_OWNER_MARKER"],
+              runner_temp=os.environ["RUNNER_TEMP"],
+              context_name=os.environ["CI_KIND_CONTEXT"],
+          )
+          PY
+          kubectl --kubeconfig "$KUBECONFIG" config rename-context "$CI_KIND_CONTEXT" "$CI_CONTEXT"
+          python3 - <<'PY'
+          import os
+          import runpy
+
+          recovery = runpy.run_path("tests/ci-postgres-recovery.py")
+          recovery["verify_job_kubeconfig_binding"](
+              run_id=os.environ["CI_RUN_ID"],
+              matrix_id=os.environ["CI_MATRIX_ID"],
+              kubeconfig=os.environ["KUBECONFIG"],
+              owner_marker=os.environ["CI_CLUSTER_OWNER_MARKER"],
+              runner_temp=os.environ["RUNNER_TEMP"],
+              context_name=os.environ["CI_CONTEXT"],
+          )
+          PY
+          printf '%s\n%s\nowned\n' "$CI_TARGET_ID" "$CI_CLUSTER_NAME" > "$CI_CLUSTER_OWNER_MARKER"
+          kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" config current-context
       - name: Verify security admission and tenant RBAC
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).security
         run: |
           gateway_crds_chart=$(python3 scripts/chart_paths.py gateway-crds)
           security_chart=$(python3 scripts/chart_paths.py security)
           tenants_chart=$(python3 scripts/chart_paths.py tenants)
-          kubectl --context kind-platform-ci apply --server-side -f "$gateway_crds_chart/files/standard-install.yaml"
-          helm template security "$security_chart" -f tests/fixtures/security-admission.yaml | kubectl --context kind-platform-ci apply -f -
-          helm template tenants "$tenants_chart" -f tests/fixtures/tenants-admission.yaml | kubectl --context kind-platform-ci apply -f -
-          kubectl config use-context kind-platform-ci
+          kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" apply --server-side -f "$gateway_crds_chart/files/standard-install.yaml"
+          helm template security "$security_chart" -f tests/fixtures/security-admission.yaml | kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" apply -f -
+          helm template tenants "$tenants_chart" -f tests/fixtures/tenants-admission.yaml | kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" apply -f -
+          kubectl --kubeconfig "$KUBECONFIG" config use-context "$CI_CONTEXT"
           python tests/ci-security-admission.py --require-routes --rbac-namespace tenant-validation
       - name: Sealed Secrets strict-scope reconciliation smoke test
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).secrets
         run: bash tests/ci-sealed-secrets.sh
-      - name: Install CloudNativePG operator only
+      # SHA-256 verified against the official CloudNativePG index, GitHub
+      # release asset, and downloaded chart bytes. Signature was not verified.
+      - name: Install pinned CloudNativePG operator only
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).databases
+        env:
+          CLOUDNATIVE_PG_ARCHIVE_SHA256: 9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655964
         run: |
-          databases_chart=$(python3 scripts/chart_paths.py databases)
-          helm upgrade --install databases "$databases_chart" --kube-context kind-platform-ci -n cnpg-system --create-namespace -f tests/fixtures/databases.yaml --wait --timeout 8m
-          kubectl --context kind-platform-ci wait --for=condition=Established crd/clusters.postgresql.cnpg.io --timeout=120s
-          kubectl --context kind-platform-ci -n cnpg-system rollout status deployment/cnpg --timeout=180s
+          cnpg_pin=$(python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          import yaml
+
+          root = Path(".")
+          recipe = yaml.safe_load((root / "charts/compositions/platform-apps/0/1/values.yaml").read_text())["catalog"]["cloudnativePg"]
+          source = recipe["source"]
+          approved = {
+              (item["repository"].rstrip("/"), item["name"])
+              for item in json.loads((root / "ci/approved-chart-sources.json").read_text())
+          }
+          url = source.get("url", "")
+          chart = source.get("chart", "")
+          version = source.get("version", "")
+          if (
+              recipe.get("enabled") is not False
+              or source.get("type") != "helm"
+              or source.get("repositoryType") != "http"
+              or not url.startswith("https://")
+              or chart != "cloudnative-pg"
+              or (url.rstrip("/"), chart) not in approved
+              or not re.fullmatch(r"\d+\.\d+\.\d+", version)
+              or version != "0.29.2"
+          ):
+              raise SystemExit("CloudNativePG CI source must match the approved platform-apps pin")
+          print(f"{url}\t{chart}\t{version}")
+          PY
+          )
+          IFS=$'\t' read -r CNPG_REPOSITORY CNPG_CHART CNPG_VERSION <<< "$cnpg_pin"
+          cnpg_dir=$(mktemp -d "$RUNNER_TEMP/cloudnative-pg.XXXXXX")
+          helm pull --repo "$CNPG_REPOSITORY" "$CNPG_CHART" --version "$CNPG_VERSION" --destination "$cnpg_dir"
+          shopt -s nullglob
+          cnpg_packages=("$cnpg_dir"/*.tgz)
+          if [ "${#cnpg_packages[@]}" -ne 1 ]; then
+            echo "Expected one directly pulled CloudNativePG chart package; found ${#cnpg_packages[@]}" >&2
+            exit 1
+          fi
+          cnpg_package="${cnpg_packages[0]}"
+          printf '%s  %s\n' "$CLOUDNATIVE_PG_ARCHIVE_SHA256" "$cnpg_package" | sha256sum --check
+          helm upgrade --install cnpg "$cnpg_package" --kubeconfig "$KUBECONFIG" --kube-context "$CI_CONTEXT" -n cnpg-system --create-namespace --wait --timeout 8m
+          kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" wait --for=condition=Established crd/clusters.postgresql.cnpg.io --timeout=120s
+          kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" -n cnpg-system rollout status deployment/cnpg --timeout=180s
       - name: Install PostgreSQL instance independently
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).databases
         run: |
           postgresql_chart=$(python3 scripts/chart_paths.py postgresql)
-          helm upgrade --install ci-postgres "$postgresql_chart" --kube-context kind-platform-ci -n platform-ci-data --create-namespace -f tests/fixtures/postgresql.yaml --wait --timeout 8m
-          kubectl --context kind-platform-ci -n platform-ci-data wait --for=condition=Ready cluster/ci-postgres --timeout=600s
+          helm upgrade --install ci-postgres "$postgresql_chart" --kubeconfig "$KUBECONFIG" --kube-context "$CI_CONTEXT" -n platform-ci-data --create-namespace -f tests/fixtures/postgresql.yaml --wait --timeout 8m
+          kubectl --kubeconfig "$KUBECONFIG" --context "$CI_CONTEXT" -n platform-ci-data wait --for=condition=Ready cluster/ci-postgres --timeout=600s
       - name: Failover and repeat deployment
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).databases
         run: |
-          python scripts/ci-postgres-smoke.py --context kind-platform-ci
+          python scripts/ci-postgres-smoke.py --context "$CI_CONTEXT" --kubeconfig "$KUBECONFIG" --run-id "$CI_RUN_ID" --matrix-id "$CI_MATRIX_ID" --owner-marker "$CI_CLUSTER_OWNER_MARKER"
           postgresql_chart=$(python3 scripts/chart_paths.py postgresql)
-          helm upgrade --install ci-postgres "$postgresql_chart" --kube-context kind-platform-ci -n platform-ci-data -f tests/fixtures/postgresql.yaml --wait --timeout 8m
-          python scripts/ci-postgres-smoke.py --context kind-platform-ci --check-only
+          helm upgrade --install ci-postgres "$postgresql_chart" --kubeconfig "$KUBECONFIG" --kube-context "$CI_CONTEXT" -n platform-ci-data -f tests/fixtures/postgresql.yaml --wait --timeout 8m
+          python scripts/ci-postgres-smoke.py --context "$CI_CONTEXT" --kubeconfig "$KUBECONFIG" --run-id "$CI_RUN_ID" --matrix-id "$CI_MATRIX_ID" --owner-marker "$CI_CLUSTER_OWNER_MARKER" --check-only
+      - name: Verify synthetic PostgreSQL logical recovery in the job-owned cluster
+        if: needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).databases
+        run: |
+          python3 - <<'PY'
+          import os
+          import runpy
+
+          recovery = runpy.run_path("tests/ci-postgres-recovery.py")
+          result = recovery["run_recovery"](
+              run_id=os.environ["CI_RUN_ID"],
+              matrix_id=os.environ["CI_MATRIX_ID"],
+              kubeconfig=os.environ["KUBECONFIG"],
+              owner_marker=os.environ["CI_CLUSTER_OWNER_MARKER"],
+              runner_temp=os.environ["RUNNER_TEMP"],
+          )
+          if result.get("verified") is not True:
+              raise SystemExit("Synthetic PostgreSQL logical recovery was not verified")
+          print("Synthetic PostgreSQL logical recovery verified in the job-owned fixture")
+          PY
       - if: failure()
         run: bash scripts/ci-diagnostics.sh kind-platform-ci
       - if: always()
-        run: kind delete cluster --name platform-ci
-  lock-audit:
-    needs: validate
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: bash scripts/ci-install-tools.sh helm
-      - run: bash scripts/check-locks.sh
-      - run: bash scripts/build-charts.sh build
-      - run: bash scripts/check-locks.sh
+        run: |
+          if [[ -z "${CI_RUN_ID:-}" || -z "${CI_CLUSTER_OWNER_MARKER:-}" || ! -f "$CI_CLUSTER_OWNER_MARKER" ]]; then
+            printf 'No job-owned kind cluster marker; skipping cluster cleanup\n'
+            exit 0
+          fi
+          marker_run=""
+          marker_cluster=""
+          marker_state=""
+          {
+            IFS= read -r marker_run
+            IFS= read -r marker_cluster
+            IFS= read -r marker_state
+          } < "$CI_CLUSTER_OWNER_MARKER"
+          if [[ "$marker_run" != "$CI_TARGET_ID" || "$marker_cluster" != "$CI_CLUSTER_NAME" || "$marker_state" != "owned" ]]; then
+            printf 'Ownership marker mismatch; refusing cluster cleanup\n' >&2
+            exit 1
+          fi
+          clusters="$(kind get clusters)"
+          if python3 -c 'import sys; raise SystemExit(0 if sys.argv[1] in sys.stdin.read().splitlines() else 1)' "$CI_CLUSTER_NAME" <<< "$clusters"; then
+            if ! python3 - <<'PY'
+          import os
+          import runpy
+
+          recovery = runpy.run_path("tests/ci-postgres-recovery.py")
+          recovery["verify_job_kubeconfig_binding"](
+              run_id=os.environ["CI_RUN_ID"],
+              matrix_id=os.environ["CI_MATRIX_ID"],
+              kubeconfig=os.environ["KUBECONFIG"],
+              owner_marker=os.environ["CI_CLUSTER_OWNER_MARKER"],
+              runner_temp=os.environ["RUNNER_TEMP"],
+              context_name=os.environ["CI_CONTEXT"],
+          )
+          PY
+            then
+              printf 'Dedicated kubeconfig identity mismatch; refusing cluster deletion\n' >&2
+              exit 1
+            fi
+            kind delete cluster --name "$CI_CLUSTER_NAME"
+          fi
+          rm -f -- "$KUBECONFIG" "$CI_CLUSTER_OWNER_MARKER"
+
   brokers:
-    needs: validate
+    needs: [scope, chart-checks, infrastructure-checks]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.chart-checks.result == 'success' || needs.chart-checks.result == 'skipped') &&
+      (needs.infrastructure-checks.result == 'success' || needs.infrastructure-checks.result == 'skipped') &&
+      (needs.scope.outputs.full == 'true' || needs.scope.outputs.run_brokers == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
@@ -134,13 +435,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: bash scripts/ci-install-tools.sh helm kind kubectl
-      - run: bash scripts/build-charts.sh ci
+      - name: Build all chart dependencies for explicit full runs
+        if: needs.scope.outputs.full == 'true'
+        run: make build
+      - name: Build only selected broker chart dependencies
+        if: needs.scope.outputs.full != 'true'
+        env:
+          TARGETS: ${{ needs.scope.outputs.build_targets }}
+        run: python3 scripts/ci-chart-tests.py --build-only --targets-json "$TARGETS"
       - name: Create isolated cluster
         run: |
           image=$(python -c 'import json; print(json.load(open("ci/matrix.json"))["include"][1]["image"])')
@@ -221,12 +530,22 @@ jobs:
       - if: failure()
         run: bash scripts/ci-diagnostics.sh kind-platform-ci
       - if: always()
-        run: kind delete cluster --name platform-ci
+        run: kind delete cluster --name platform-ci || true
+
   platform-release:
+    needs: [scope, chart-checks, infrastructure-checks]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.chart-checks.result == 'success' || needs.chart-checks.result == 'skipped') &&
+      (needs.infrastructure-checks.result == 'success' || needs.infrastructure-checks.result == 'skipped') &&
+      (needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).platform_apps)
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -245,18 +564,25 @@ jobs:
           fi
       - run: bash scripts/ci-install-tools.sh helm
       - run: |
-          lines=$(python scripts/chart_paths.py --platform-lines)
+          lines=$(python3 scripts/chart_paths.py --platform-lines)
           while IFS= read -r line; do
             bash tests/ci-platform-apps.sh "$line"
           done <<< "$lines"
+
   gitops-generator:
-    # Isolated render/materialize smoke for the generator chart only;
-    # no cluster, no other charts, no dependency on the validate matrix.
+    needs: [scope, chart-checks, infrastructure-checks]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.chart-checks.result == 'success' || needs.chart-checks.result == 'skipped') &&
+      (needs.infrastructure-checks.result == 'success' || needs.infrastructure-checks.result == 'skipped') &&
+      (needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).gitops_generator)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -264,3 +590,147 @@ jobs:
       - run: pip install -r requirements.txt
       - run: bash scripts/ci-install-tools.sh helm
       - run: bash tests/ci-gitops-generator.sh
+
+  observability:
+    needs: [scope, chart-checks, infrastructure-checks]
+    if: >-
+      always() &&
+      needs.scope.result == 'success' &&
+      (needs.chart-checks.result == 'success' || needs.chart-checks.result == 'skipped') &&
+      (needs.infrastructure-checks.result == 'success' || needs.infrastructure-checks.result == 'skipped') &&
+      (needs.scope.outputs.full == 'true' || fromJSON(needs.scope.outputs.runtime).observability)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/ci-install-tools.sh helm kind kubectl
+      - name: Build selected observability runtime dependencies
+        if: needs.scope.outputs.full != 'true'
+        env:
+          TARGETS: ${{ needs.scope.outputs.build_targets }}
+        run: python3 scripts/ci-chart-tests.py --build-only --targets-json "$TARGETS"
+      - name: Build all chart dependencies for explicit full runs
+        if: needs.scope.outputs.full == 'true'
+        run: make build
+      - name: Create disposable cluster
+        run: |
+          image="$(python3 -c "import json; print(json.load(open('ci/matrix.json'))['include'][-1]['image'])")"
+          kind create cluster --name platform-ci --image "$image" --config ci/kind.yaml --wait 120s
+      - name: Install ClickStack with ephemeral test credentials
+        run: python3 tests/ci-observability.py install --context kind-platform-ci
+      - name: Verify an OTLP trace reaches ClickHouse
+        run: python3 tests/ci-observability.py verify --context kind-platform-ci
+      - name: Gather failure diagnostics
+        if: failure()
+        run: bash scripts/ci-diagnostics.sh kind-platform-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: diagnostics-clickstack
+          path: build/diagnostics
+          retention-days: 5
+      - name: Delete disposable cluster
+        if: always()
+        run: kind delete cluster --name platform-ci || true
+
+  checks-passed:
+    needs:
+      - scope
+      - chart-checks
+      - infrastructure-checks
+      - kubernetes
+      - brokers
+      - platform-release
+      - gitops-generator
+      - observability
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-scope-evidence
+          path: ${{ runner.temp }}/ci-scope-evidence
+      - name: Validate scope types, exact revision, and matrix membership before skipped jobs
+        env:
+          SCOPE_FILE: ${{ runner.temp }}/ci-scope-evidence/ci-scope.json
+          SCOPE_OUTPUTS: ${{ toJSON(needs.scope.outputs) }}
+          EXPECTED_EVENT: ${{ github.event_name }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          STATUS_SCOPE: ${{ needs.scope.result }}
+          STATUS_CHARTS: ${{ needs.chart-checks.result }}
+          STATUS_INFRA: ${{ needs.infrastructure-checks.result }}
+          STATUS_KUBERNETES: ${{ needs.kubernetes.result }}
+          STATUS_BROKERS: ${{ needs.brokers.result }}
+          STATUS_PLATFORM: ${{ needs.platform-release.result }}
+          STATUS_GENERATOR: ${{ needs.gitops-generator.result }}
+          STATUS_OBSERVABILITY: ${{ needs.observability.result }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+
+          spec = importlib.util.spec_from_file_location("ci_scope", "scripts/ci-scope.py")
+          ci_scope = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(ci_scope)
+          scope = json.loads(Path(os.environ["SCOPE_FILE"]).read_text())
+          outputs = json.loads(os.environ["SCOPE_OUTPUTS"])
+          statuses = {
+              "scope": os.environ["STATUS_SCOPE"],
+              "chart-checks": os.environ["STATUS_CHARTS"],
+              "infrastructure-checks": os.environ["STATUS_INFRA"],
+              "kubernetes": os.environ["STATUS_KUBERNETES"],
+              "brokers": os.environ["STATUS_BROKERS"],
+              "platform-release": os.environ["STATUS_PLATFORM"],
+              "gitops-generator": os.environ["STATUS_GENERATOR"],
+              "observability": os.environ["STATUS_OBSERVABILITY"],
+          }
+          ci_scope.validate_gate(
+              scope, outputs, statuses,
+              os.environ["EXPECTED_EVENT"],
+              os.environ["EXPECTED_BASE"],
+              os.environ["EXPECTED_HEAD"],
+          )
+          print("Validated exact scope, all matrix memberships, and every applicable job result")
+          PY
+
+  publish:
+    needs: [scope, checks-passed]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.checks-passed.result == 'success' &&
+      needs.scope.outputs.publish_targets != '[]'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.publish_matrix) }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/chart-publish.yaml
+    with:
+      chart: ${{ matrix.name }}
+      line: ${{ matrix.line }}
+      base_sha: ${{ needs.scope.outputs.base_sha }}
+      head_sha: ${{ needs.scope.outputs.head_sha }}
+      recovery: false
+    secrets:
+      registry_token: ${{ secrets.GITHUB_TOKEN }}

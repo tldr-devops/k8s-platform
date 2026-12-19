@@ -1,40 +1,33 @@
-name: Publish one chart (OCI)
+name: Recover failed chart publication
 on:
   workflow_dispatch:
     inputs:
+      source_run_id:
+        description: Successful Catalog validation push run ID containing exact before/head evidence
+        required: true
+        type: string
+      source_sha:
+        description: Exact main push head SHA from that run
+        required: true
+        type: string
       chart:
-        description: Chart.yaml name
+        description: Exact Chart.yaml name eligible in that push
         required: true
         type: string
       line:
-        description: Optional platform-apps source line (X/Y); defaults to latest
+        description: Exact platform-apps source line (X/Y); leave empty for other charts
         required: false
+        default: ''
         type: string
-
-# Per-chart concurrency: serialize workflow-dispatch runs for the same chart so
-# concurrent publishes for one chart cannot race. cancel-in-progress: false keeps
-# an in-progress release from being interrupted.
-concurrency:
-  group: publish-${{ github.workflow }}-${{ inputs.chart }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
-
 jobs:
-  # Read-only validation and build on the default branch only.
-  # Job-level permissions: contents: read and actions: read only. No package write,
-  # no registry credentials; test/build steps never see a registry token.
   verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-    outputs:
-      chart: ${{ steps.package.outputs.chart }}
-      version: ${{ steps.package.outputs.version }}
-      archive_sha256: ${{ steps.package.outputs.archive_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,192 +36,282 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: bash scripts/ci-install-tools.sh helm coredns
-      - name: Require successful CI for this exact commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          count=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yaml --commit "$GITHUB_SHA" --status success --json databaseId --jq 'length')
-          test "$count" -gt 0 || { echo 'Chart validation must succeed at this exact commit' >&2; exit 1; }
-      - run: bash scripts/check-locks.sh
-      - run: bash scripts/build-charts.sh && bash scripts/check-locks.sh && bash tests/render.sh --quick
-      - run: python -m unittest discover -s tests -v
+      - run: bash scripts/ci-install-tools.sh helm
       - name: Validate chart input and package selected chart
-        id: package
         env:
           CHART: ${{ inputs.chart }}
           LINE: ${{ inputs.line }}
         run: |
           set -euo pipefail
           [[ "$CHART" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid chart name: '$CHART'" >&2; exit 1; }
-          if [[ -n "$LINE" ]]; then
-            chart_path="$(python3 scripts/chart_paths.py "$CHART" --line "$LINE")"
-          else
-            chart_path="$(python3 scripts/chart_paths.py "$CHART")"
-          fi
+          chart_path="$(python3 scripts/chart_paths.py "$CHART" --line "$LINE")"
           if [[ "$CHART" == platform-apps ]]; then
             python3 scripts/platform-release.py --check
             bash tests/ci-platform-apps.sh "$chart_path"
           fi
           test -f "$chart_path/Chart.yaml"
-          version="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["version"])' "$chart_path/Chart.yaml")"
-          # Bash ERE does not support non-capturing groups; use plain capture groups.
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid chart version: '$version'" >&2; exit 1; }
-          # Stage the package outside the repository workspace, in runner temp only.
           mkdir -p "$RUNNER_TEMP/verify-pkg"
           helm package "$chart_path" --destination "$RUNNER_TEMP/verify-pkg" >/dev/null
-          tgz="$RUNNER_TEMP/verify-pkg/$CHART-$version.tgz"
-          test -f "$tgz" || { echo "Packaged chart not found: $tgz" >&2; exit 1; }
-          echo "chart=$CHART" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          read -r archive_sha256 _ < <(sha256sum "$tgz")
-          [[ "$archive_sha256" =~ ^[a-f0-9]{64}$ ]] || { echo "Could not calculate packaged chart SHA-256" >&2; exit 1; }
-          echo "archive_sha256=$archive_sha256" >> "$GITHUB_OUTPUT"
-          echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
-      - name: Upload packaged chart artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: chart-package-${{ steps.package.outputs.chart }}
-          path: ${{ steps.package.outputs.tgz }}
-          retention-days: 1
 
-  # Read-only preflight: existing-version collision check against the registry.
-  # Job-level permissions: contents: read and packages: read (registry read only,
-  # no write). No build/test code here, so test code never sees registry credentials.
-  # Fail-closed: any registry/auth/network error that is not a clear "not found"
-  # aborts the run; absence is never assumed from an error.
-  preflight:
-    needs: verify
+  verify-evidence:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
-      packages: read
+      actions: read
+    outputs:
+      chart: ${{ steps.evidence.outputs.chart }}
+      line: ${{ steps.evidence.outputs.line }}
+      base_sha: ${{ steps.evidence.outputs.base_sha }}
+      head_sha: ${{ steps.evidence.outputs.head_sha }}
+      target_version: ${{ steps.evidence.outputs.target_version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out protected main for ancestry verification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
+          path: trusted-main
+          fetch-depth: 0
           persist-credentials: false
-      - run: bash scripts/ci-install-tools.sh helm
-      - name: Verify target chart version is not already published
+      - name: Require successful applicable CI checks for the exact main push
         env:
-          CHART: ${{ needs.verify.outputs.chart }}
-          VERSION: ${{ needs.verify.outputs.version }}
-          OWNER: ${{ github.repository_owner }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          # Defense-in-depth: re-validate values used to build the expected ref string.
-          [[ "$CHART" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid chart name: '$CHART'" >&2; exit 1; }
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid version: '$VERSION'" >&2; exit 1; }
-          [[ "$OWNER" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Invalid owner: '$OWNER'" >&2; exit 1; }
-          repo="ghcr.io/${OWNER,,}/k8s-platform"
-          ref="$repo/$CHART:$VERSION"
-          # Authenticated read: login must succeed; token only in this step, never checkout/tool install.
-          # Pipe (not here-string) so no trailing newline is appended to the token.
-          printf '%s' "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
-          # Capture both output and exit status; Helm prints "Error: " prefix.
-          if output=$(helm show chart "oci://$ref" --version "$VERSION" 2>&1); then
-            echo "Version already exists: $CHART:$VERSION" >&2
-            echo "$output" >&2
-            exit 1
-          fi
-          # Fail-closed exact-match absence classifier, backed by pinned Helm v3.22.1 / ORAS v2.6.2:
-          # oras/copy.go wraps source resolution as `failed to perform "FetchReference" on source: <ref>: not found`
-          # (errdef.ErrNotFound == "not found" on HTTP 404); Helm prints `Error: ` prefix.
-          # Generic 404/denied/unauthorized/network/timeout/malformed output all fail closed.
-          expected='Error: failed to perform "FetchReference" on source: '"$ref"': not found'
-          if [ "$output" = "$expected" ]; then
-            : # absence confirmed; proceed to publish
-          else
-            echo "Unable to determine chart availability (unexpected output):" >&2
-            printf '%s\n' "$output" >&2
-            exit 1
-          fi
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Manual recovery must be dispatched from main' >&2; exit 1; }
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo 'Source run ID must be numeric' >&2; exit 1; }
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'Source SHA must be a full lowercase commit SHA' >&2; exit 1; }
+          gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow ci.yaml \
+            --commit "$SOURCE_SHA" \
+            --limit 100 \
+            --json databaseId,event,headBranch,headSha,workflowName \
+            > "$RUNNER_TEMP/eligible-runs.json"
+          python3 - "$RUNNER_TEMP/eligible-runs.json" "$SOURCE_RUN_ID" "$SOURCE_SHA" <<'PY'
+          import json
+          import pathlib
+          import sys
 
-  # Release publish: consumes the verified artifact. No repository checkout,
-  # chart dependency installation, build, or tests. The pinned Helm bootstrap
-  # below is fixed-digest verified before extraction. Job-level permissions
-  # replace workflow-level permissions for this job: only this job gets
-  # packages: write. It never gets actions: write, and GITHUB_TOKEN is exposed
-  # only to this final registry login+helm push step.
-  publish:
-    needs: [verify, preflight]
-    runs-on: ubuntu-24.04
-    environment: release
-    permissions:
-      packages: write
-    steps:
-      - name: Install helm (pinned)
-        run: |
-          set -euo pipefail
-          helm_dir="$RUNNER_TEMP/helm-bin"
-          mkdir -p "$helm_dir"
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
-            "https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz" -o "$tmp/helm.tar.gz"
-          # Integrity-check against the fixed expected digest before extraction.
-          # No GITHUB_TOKEN is used in this setup step.
-          printf '%s  helm.tar.gz\n' \
-            '896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea' \
-            > "$tmp/expected.sha256"
-          (cd "$tmp" && sha256sum --check expected.sha256)
-          tar -xzf "$tmp/helm.tar.gz" -C "$tmp" linux-amd64/helm
-          install -m 0755 "$tmp/linux-amd64/helm" "$helm_dir/helm"
-          rm -rf "$tmp"
-          printf '%s\n' "$helm_dir" >> "$GITHUB_PATH"
-      - name: Download packaged chart artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: chart-package-${{ needs.verify.outputs.chart }}
-          path: ${{ runner.temp }}/publish-pkg
-          digest-mismatch: error
-      - name: Verify packaged chart artifact
+          runs = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          run_id, source_sha = sys.argv[2:]
+          eligible = [
+              run for run in runs
+              if str(run.get("databaseId")) == run_id
+              and run.get("event") == "push"
+              and run.get("headBranch") == "main"
+              and run.get("headSha") == source_sha
+              and run.get("workflowName") == "Catalog validation"
+          ]
+          if len(eligible) != 1:
+              raise SystemExit("The exact source run is not a Catalog validation push for this main SHA")
+          PY
+          gh run view "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json status,conclusion,jobs \
+            > "$RUNNER_TEMP/eligible-run-jobs.json"
+          python3 - "$RUNNER_TEMP/eligible-run-jobs.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          run = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          jobs = run.get("jobs", [])
+          checks = [job for job in jobs if job.get("name") == "checks-passed"]
+          scope = [job for job in jobs if job.get("name") == "scope"]
+          if run.get("status") != "completed":
+              raise SystemExit("The source push run is not complete")
+          for name, candidates in (("checks-passed", checks), ("scope", scope)):
+              if len(candidates) != 1 or candidates[0].get("conclusion") != "success":
+                  raise SystemExit(f"The exact source push did not pass its {name} gate")
+          PY
+      - name: Require the source push to remain on protected main
         env:
-          CHART: ${{ needs.verify.outputs.chart }}
-          VERSION: ${{ needs.verify.outputs.version }}
-          ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          [[ "$CHART" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid chart name: '$CHART'" >&2; exit 1; }
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid version: '$VERSION'" >&2; exit 1; }
-          [[ "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid packaged chart SHA-256" >&2; exit 1; }
-          package="$RUNNER_TEMP/publish-pkg/$CHART-$VERSION.tgz"
-          test -f "$package" || { echo "Packaged chart artifact is missing: $package" >&2; exit 1; }
-          if ! printf '%s  %s\n' "$ARCHIVE_SHA256" "$package" | sha256sum --check --status; then
-            echo "Downloaded chart bytes do not match the verified package SHA-256" >&2
-            exit 1
-          fi
-          echo "Verified chart package SHA-256: sha256:$ARCHIVE_SHA256"
-      - name: Publish chart to OCI registry
-        env:
-          CHART: ${{ needs.verify.outputs.chart }}
-          VERSION: ${{ needs.verify.outputs.version }}
-          ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
-          OWNER: ${{ github.repository_owner }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          repo="ghcr.io/${OWNER,,}/k8s-platform"
-          printf '%s' "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          push_output=$(helm push "$RUNNER_TEMP/publish-pkg/$CHART-$VERSION.tgz" "oci://$repo" 2>&1) || {
-            printf '%s\n' "$push_output" >&2
+          git -C trusted-main cat-file -e "$SOURCE_SHA^{commit}"
+          git -C trusted-main merge-base --is-ancestor "$SOURCE_SHA" HEAD || {
+            echo 'Source push is no longer an ancestor of main' >&2
             exit 1
           }
-          printf '%s\n' "$push_output"
-          manifest_digest=""
-          while IFS= read -r line; do
-            if [[ "$line" =~ ^Digest:\ (sha256:[a-f0-9]{64})$ ]]; then
-              [[ -z "$manifest_digest" ]] || { echo "Helm returned multiple OCI manifest digests" >&2; exit 1; }
-              manifest_digest="${BASH_REMATCH[1]}"
-            fi
-          done <<< "$push_output"
-          [[ "$manifest_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "Helm push did not return one OCI manifest digest" >&2; exit 1; }
-          [[ "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid verified chart package SHA-256" >&2; exit 1; }
-          {
-            printf '# Chart publication digest evidence\n\n'
-            printf -- '- Chart: `%s:%s`\n' "$CHART" "$VERSION"
-            printf -- '- Source commit: `%s`\n' "$GITHUB_SHA"
-            printf -- '- Package archive SHA-256: `sha256:%s`\n' "$ARCHIVE_SHA256"
-            printf -- '- OCI manifest digest returned by Helm: `%s`\n' "$manifest_digest"
-            printf -- '- OCI reference: `oci://%s/%s@%s`\n' "$repo" "$CHART" "$manifest_digest"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Download exact scope evidence from the successful push run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-scope-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/eligible-scope
+          digest-mismatch: error
+      - name: Verify the exact eligible coordinate before loading source code
+        env:
+          EVIDENCE: ${{ runner.temp }}/eligible-scope/ci-scope.json
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CHART: ${{ inputs.chart }}
+          LINE: ${{ inputs.line }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          evidence = json.loads(Path(os.environ["EVIDENCE"]).read_text())
+          source = os.environ["SOURCE_SHA"]
+          chart = os.environ["CHART"]
+          line = os.environ["LINE"]
+          sha = re.compile(r"[a-f0-9]{40}\Z")
+          version = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+          if (
+              type(evidence) is not dict
+              or type(evidence.get("schema")) is not int
+              or evidence.get("schema") != 1
+              or evidence.get("event") != "push"
+              or type(evidence.get("full")) is not bool
+              or type(evidence.get("infrastructure")) is not bool
+              or (evidence["full"] and not evidence["infrastructure"])
+              or evidence.get("head_sha") != source
+              or not sha.fullmatch(source)
+              or type(evidence.get("base_sha")) is not str
+              or not sha.fullmatch(evidence.get("base_sha", ""))
+              or evidence.get("base_sha") == "0" * 40
+              or not re.fullmatch(r"[a-z0-9-]+", chart)
+              or (chart == "platform-apps" and not re.fullmatch(r"\d+/\d+", line))
+              or (chart != "platform-apps" and line != "")
+          ):
+              raise SystemExit("Scope artifact is not exact eligible main-push evidence")
+          targets = evidence.get("publish_targets")
+          chart_targets = evidence.get("chart_targets")
+          if type(targets) is not list or type(chart_targets) is not list:
+              raise SystemExit("Scope artifact targets are malformed")
+          matches = [item for item in targets if type(item) is dict and item.get("name") == chart and item.get("line") == line]
+          if len(matches) != 1:
+              raise SystemExit("Requested chart line is not a new eligible version coordinate")
+          target = matches[0]
+          if (
+              set(target) != {"name", "line", "path", "version"}
+              or type(target.get("version")) is not str
+              or not version.fullmatch(target.get("version", ""))
+              or type(target.get("path")) is not str
+              or not target["path"].startswith("charts/")
+              or "\\" in target["path"]
+              or ".." in Path(target["path"]).parts
+              or {key: target[key] for key in ("name", "line", "path")} not in chart_targets
+          ):
+              raise SystemExit("Requested coordinate does not match an affected indexed chart root")
+          print("Exact eligible coordinate confirmed before source checkout or dependency installation")
+          PY
+      - name: Install pinned Helm from the verified main toolchain
+        working-directory: trusted-main
+        env:
+          PLATFORM_TOOLS_DIR: ${{ runner.temp }}/verified-tools
+        run: bash scripts/ci-install-tools.sh helm
+      - name: Check out the exact source push after eligibility verification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install repository dependencies after evidence checks and pinned Helm
+        working-directory: source
+        run: pip install -r requirements.txt
+      - name: Recompute exact before/head scope and require the requested new coordinate
+        id: evidence
+        working-directory: source
+        env:
+          EVIDENCE: ${{ runner.temp }}/eligible-scope/ci-scope.json
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CHART: ${{ inputs.chart }}
+          LINE: ${{ inputs.line }}
+        run: >-
+          python3 scripts/ci-scope.py
+          --event push
+          --head "$SOURCE_SHA"
+          --evidence "$EVIDENCE"
+          --chart "$CHART"
+          --line "$LINE"
+          --github-output "$GITHUB_OUTPUT"
+      - name: Rerun exact targeted chart checks
+        working-directory: source
+        env:
+          TARGETS: ${{ steps.evidence.outputs.chart_targets }}
+          BASE: ${{ steps.evidence.outputs.base_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/version-charts.py --check --base "$BASE"
+          python3 scripts/ci-chart-tests.py --targets-json "$TARGETS"
+      - name: Rerun chart-specific render cases and strict corpus
+        working-directory: source
+        env:
+          TARGETS: ${{ steps.evidence.outputs.chart_targets }}
+        run: >-
+          python3 tests/render.py
+          --targets-json "$TARGETS"
+          --minor 1.36
+          --output-root "$RUNNER_TEMP/chart-render"
+          --known-empty-output "$RUNNER_TEMP/chart-render/known-empty-fixtures.json"
+          --known-unvalidated-output "$RUNNER_TEMP/chart-render/known-unvalidated.json"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: source/tests/envtest/go.sum
+      - name: Rerun strict envtest for exact changed chart scope
+        working-directory: source
+        run: |
+          bash tests/envtest/run.sh --native \
+            --render-dir "$RUNNER_TEMP/chart-render/1.36" \
+            --known-empty "$RUNNER_TEMP/chart-render/known-empty-fixtures.json" \
+            --known-unvalidated "$RUNNER_TEMP/chart-render/known-unvalidated.json"
+      - name: Rerun every affected platform-apps line test
+        if: steps.evidence.outputs.platform_lines != '[]'
+        working-directory: source
+        env:
+          LINES: ${{ steps.evidence.outputs.platform_lines }}
+          BASE: ${{ steps.evidence.outputs.base_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/platform-release.py --check --base "$BASE"
+          python3 - "$LINES" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          for line in json.loads(sys.argv[1]):
+              subprocess.run(["bash", "tests/ci-platform-apps.sh", line], check=True)
+          PY
+      - name: Rerun isolated generator smoke when affected
+        working-directory: source
+        env:
+          TARGETS: ${{ steps.evidence.outputs.chart_targets }}
+        run: |
+          if python3 - "$TARGETS" <<'PY'
+          import json
+          import sys
+          raise SystemExit(0 if any(item["name"] == "gitops-repo" for item in json.loads(sys.argv[1])) else 1)
+          PY
+          then
+            bash tests/ci-gitops-generator.sh
+          fi
+
+  publish:
+    needs: verify-evidence
+    if: needs.verify-evidence.result == 'success'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/chart-publish.yaml
+    with:
+      chart: ${{ needs.verify-evidence.outputs.chart }}
+      line: ${{ needs.verify-evidence.outputs.line }}
+      base_sha: ${{ needs.verify-evidence.outputs.base_sha }}
+      head_sha: ${{ needs.verify-evidence.outputs.head_sha }}
+      recovery: true
+    secrets:
+      registry_token: ${{ secrets.GITHUB_TOKEN }}

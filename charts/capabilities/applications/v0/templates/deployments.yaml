@@ -1,0 +1,73 @@
+{{- range $name, $cfg := .Values.deployments }}
+{{- $spec := deepCopy $cfg.spec -}}
+{{- $selector := deepCopy (default (dict) $spec.selector) -}}
+{{- $match := deepCopy (default (dict) $selector.matchLabels) -}}
+{{- $stableLabels := dict "app.kubernetes.io/name" $name "app.kubernetes.io/instance" $.Release.Name -}}
+{{- range $key, $value := $stableLabels -}}
+  {{- if and (hasKey $match $key) (ne (get $match $key) $value) -}}
+    {{- fail (printf "Deployment %s selector conflicts with stable %s label" $name $key) -}}
+  {{- end -}}
+  {{- $_ := set $match $key $value -}}
+{{- end -}}
+{{- $_ := set $selector "matchLabels" $match -}}
+{{- $_ := set $spec "selector" $selector -}}
+{{- $template := deepCopy (default (dict) $spec.template) -}}
+{{- $metadata := deepCopy (default (dict) $template.metadata) -}}
+{{- $podLabels := deepCopy (default (dict) $metadata.labels) -}}
+{{- range $key, $value := $stableLabels -}}
+  {{- if and (hasKey $podLabels $key) (ne (get $podLabels $key) $value) -}}
+    {{- fail (printf "Deployment %s template labels conflict with stable %s label" $name $key) -}}
+  {{- end -}}
+  {{- $_ := set $podLabels $key $value -}}
+{{- end -}}
+{{- $_ := set $metadata "labels" $podLabels -}}
+{{- $_ := set $template "metadata" $metadata -}}
+{{- if hasKey $template "spec" -}}
+  {{- $_ := set $template "spec" (include "applications.podSpec" (dict "root" $ "podSpec" (get $template "spec")) | fromYaml) -}}
+{{- else if or $.Values.global.platform.security.userNamespaces.enabled $.Values.global.platform.scheduling.runtimeClassName -}}
+  {{- fail (printf "Deployment %s requires spec.template.spec when global user namespaces or runtimeClassName is configured" $name) -}}
+{{- end -}}
+{{- $_ := set $spec "template" $template -}}
+{{- /* Encode the identity tuple in the digest input; the readable prefix is only cosmetic. */ -}}
+{{- $identity := toJson (list $.Release.Name $name) -}}
+{{- $digest := sha256sum $identity | trunc 12 -}}
+{{- $prefix := regexReplaceAll "[^a-z0-9-]+" (printf "app-%s-%s" $.Release.Name $name | lower) "-" | trimAll "-" | trunc 50 | trimSuffix "-" -}}
+{{- $resourceName := printf "%s-%s" $prefix $digest }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $resourceName | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+  {{- with $cfg.labels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $cfg.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- with $cfg.service }}
+{{- if .enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $resourceName | quote }}
+  namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ $name | quote }}
+    app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+  ports:
+    {{- toYaml .ports | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

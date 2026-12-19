@@ -1,0 +1,58 @@
+# Stage 8. Provision both Cilium Gateways, with built-in Authentik/Argo routes
+# private and VPN disabled. TEST-NET source ranges are synthetic placeholders.
+# Gateway API/Cilium CRDs, the internal LB pool and TLS Secrets remain external.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        networking:
+          enabled: true
+          source:
+            url: https://git.example.invalid/k8s-platform
+            revision: 89abcdef0123456789abcdef0123456789abcdef
+          values:
+            enabled: true
+            global:
+              clusterName: secure-example
+              environment: production
+              platform:
+                identity:
+                  enabled: true
+                  provider: authentik
+                  namespace: access
+                  baseURL: https://auth.apps.example.invalid
+                  issuerURL: ""
+                  clientId: argocd
+                  argocd:
+                    namespace: argocd
+                    url: https://argo.apps.example.invalid
+                    clientId: argocd
+                    applicationSlug: argocd
+                    adminsGroup: platform-admins
+                    viewersGroup: platform-viewers
+                    projects: [platform]
+                    clientSecretRef:
+                      name: argocd-oidc
+                      key: clientSecret
+                    rootCA: ""
+                network:
+                  gateways:
+                    private:
+                      enabled: true
+                      loadBalancerClass: ""
+                      sourceRanges:
+                        - 192.0.2.0/24
+                    public:
+                      enabled: true
+                      loadBalancerClass: ""
+                      sourceRanges:
+                        - 192.0.2.0/24
+                dns:
+                  public:
+                    enabled: false
+            routing:
+              enabled: true
+              publicEnabled: true
+              identityRoutes:
+                authentik: private
+                argocd: private

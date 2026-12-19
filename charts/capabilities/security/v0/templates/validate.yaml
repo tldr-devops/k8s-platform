@@ -1,0 +1,34 @@
+{{- $userNamespaces := .Values.global.platform.security.userNamespaces.enabled -}}
+{{- if $userNamespaces -}}
+  {{- if not .Values.baseline.enabled -}}
+    {{- fail "global.platform.security.userNamespaces.enabled requires baseline.enabled=true so workload Pods fail closed at admission" -}}
+  {{- end -}}
+  {{- if not (semverCompare ">=1.36.0" .Capabilities.KubeVersion.Version) -}}
+    {{- fail "global.platform.security.userNamespaces.enabled requires Kubernetes >=1.36.0, where hostUsers is stable; no compatibility fallback is rendered" -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.hostUsersDefaulting.enabled -}}
+  {{- if not .Values.baseline.enabled -}}
+    {{- fail "hostUsersDefaulting.enabled requires baseline.enabled=true so the validating policy fails closed if mutation is unavailable" -}}
+  {{- end -}}
+  {{- if not $userNamespaces -}}
+    {{- fail "hostUsersDefaulting.enabled requires global.platform.security.userNamespaces.enabled=true" -}}
+  {{- end -}}
+  {{- if not (semverCompare ">=1.36.0" .Capabilities.KubeVersion.Version) -}}
+    {{- fail "hostUsersDefaulting requires Kubernetes >=1.36.0 with stable MutatingAdmissionPolicy v1; no fallback is rendered" -}}
+  {{- end -}}
+  {{- if not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy") -}}
+    {{- fail "hostUsersDefaulting requires served admissionregistration.k8s.io/v1 MutatingAdmissionPolicy; enable no feature-gate fallback" -}}
+  {{- end -}}
+  {{- if not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicyBinding") -}}
+    {{- fail "hostUsersDefaulting requires served admissionregistration.k8s.io/v1 MutatingAdmissionPolicyBinding" -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.sandbox.enabled -}}
+  {{- if not (.Capabilities.APIVersions.Has "node.k8s.io/v1/RuntimeClass") -}}
+    {{- fail "sandbox.enabled requires the served node.k8s.io/v1 RuntimeClass API" -}}
+  {{- end -}}
+  {{- if or (ne .Values.sandbox.runtimeClassName "runsc") (ne .Values.sandbox.handler "runsc") (ne (get .Values.sandbox.nodeSelector "platform.example.org/runtime") "gvisor") -}}
+    {{- fail "sandbox requires RuntimeClass/handler runsc and nodeSelector platform.example.org/runtime=gvisor; no fallback is supported" -}}
+  {{- end -}}
+{{- end -}}

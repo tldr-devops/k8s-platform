@@ -1,0 +1,6 @@
+# K0s-managed containerd v2 drop-in for the pinned runsc provisioning example.
+# Install as /etc/k0s/containerd.d/gvisor.toml; do not edit generated config.
+version = 3
+
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]
+  runtime_type = "io.containerd.runsc.v1"

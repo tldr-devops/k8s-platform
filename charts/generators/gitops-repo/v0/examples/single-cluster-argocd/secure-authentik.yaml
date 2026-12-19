@@ -1,0 +1,91 @@
+# Stage 5. This is the existing Authentik catalog values overlay verbatim;
+# first verify the CNPG Cluster, its app/CA Secrets and the Access Blueprint.
+bundles:
+  demo-argo:
+    values:
+      catalog:
+        authentik:
+          enabled: true
+          values:
+            authentik:
+              existingSecret:
+                secretName: authentik-config
+            server:
+              env:
+                - name: AUTHENTIK_POSTGRESQL__HOST
+                  value: authentik-db-rw
+                - name: AUTHENTIK_POSTGRESQL__PORT
+                  value: "5432"
+                - name: AUTHENTIK_POSTGRESQL__NAME
+                  value: authentik
+                - name: AUTHENTIK_POSTGRESQL__USER
+                  value: authentik
+                - name: AUTHENTIK_POSTGRESQL__PASSWORD
+                  valueFrom: &dbPassword
+                    secretKeyRef:
+                      name: authentik-db-app
+                      key: password
+                - name: AUTHENTIK_POSTGRESQL__SSLMODE
+                  value: verify-full
+                - name: AUTHENTIK_POSTGRESQL__SSLROOTCERT
+                  value: /postgres-ca/ca.crt
+              envFrom: []
+              volumes:
+                - name: tmp
+                  emptyDir:
+                    sizeLimit: 256Mi
+                - name: media
+                  emptyDir:
+                    sizeLimit: 128Mi
+                - name: postgres-ca
+                  secret:
+                    secretName: authentik-db-ca
+                    items:
+                      - key: ca.crt
+                        path: ca.crt
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: media
+                  mountPath: /media
+                - name: postgres-ca
+                  mountPath: /postgres-ca
+                  readOnly: true
+            worker:
+              env:
+                - name: AUTHENTIK_POSTGRESQL__HOST
+                  value: authentik-db-rw
+                - name: AUTHENTIK_POSTGRESQL__PORT
+                  value: "5432"
+                - name: AUTHENTIK_POSTGRESQL__NAME
+                  value: authentik
+                - name: AUTHENTIK_POSTGRESQL__USER
+                  value: authentik
+                - name: AUTHENTIK_POSTGRESQL__PASSWORD
+                  valueFrom: *dbPassword
+                - name: AUTHENTIK_POSTGRESQL__SSLMODE
+                  value: verify-full
+                - name: AUTHENTIK_POSTGRESQL__SSLROOTCERT
+                  value: /postgres-ca/ca.crt
+              envFrom: []
+              volumes:
+                - name: tmp
+                  emptyDir:
+                    sizeLimit: 256Mi
+                - name: media
+                  emptyDir:
+                    sizeLimit: 128Mi
+                - name: postgres-ca
+                  secret:
+                    secretName: authentik-db-ca
+                    items:
+                      - key: ca.crt
+                        path: ca.crt
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: media
+                  mountPath: /media
+                - name: postgres-ca
+                  mountPath: /postgres-ca
+                  readOnly: true

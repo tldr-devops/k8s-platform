@@ -11,6 +11,17 @@ These namespaces receive baseline PSA by default and no workload-only quota or
 admission constraints. Only explicitly selected node/proxy components need the
 `privileged` profile; it must never become a general tenant exemption.
 
+[`examples/secure-workloads.yaml`](examples/secure-workloads.yaml) opts tenant
+namespaces into required user namespaces while retaining default-deny egress,
+DNS-only egress, quotas, limits, PSA and private-gateway labels. It requires
+Kubernetes >=1.36.0. The matching `security` release must have its admission
+baseline enabled before workload Pods are reconciled; with the secure overlay,
+per-tenant `userNamespaces: false` is rejected rather than becoming a bypass.
+Set `foundation.tenants.<name>.sandboxed: true` only for a namespace whose Pods
+must use the `runsc` RuntimeClass. The `security` release must have the sandbox
+policy and RuntimeClass installed first; other tenant namespaces are not
+required to select gVisor.
+
 ```yaml
 foundation:
   tenants:

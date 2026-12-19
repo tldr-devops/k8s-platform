@@ -1,4 +1,12 @@
 {{- range $name, $cfg := .Values.jobs }}
+{{- $spec := deepCopy $cfg.spec -}}
+{{- $template := default (dict) (get $spec "template") -}}
+{{- if hasKey $template "spec" -}}
+  {{- $_ := set $template "spec" (include "applications.podSpec" (dict "root" $ "podSpec" (get $template "spec")) | fromYaml) -}}
+  {{- $_ := set $spec "template" $template -}}
+{{- else if or $.Values.global.platform.security.userNamespaces.enabled $.Values.global.platform.scheduling.runtimeClassName -}}
+  {{- fail (printf "Job %s requires spec.template.spec when global user namespaces or runtimeClassName is configured" $name) -}}
+{{- end }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -6,5 +14,5 @@ metadata:
   name: {{ $name | quote }}
   namespace: {{ default $.Release.Namespace $cfg.namespace | quote }}
 spec:
-  {{- toYaml $cfg.spec | nindent 2 }}
+  {{- toYaml $spec | nindent 2 }}
 {{- end }}

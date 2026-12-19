@@ -1,0 +1,12 @@
+jobs:
+  background-worker:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: worker
+              image: example.invalid/background-worker:replace-me
+              command: ["/bin/sh", "-c"]
+              args: ["echo replace-this-command"]

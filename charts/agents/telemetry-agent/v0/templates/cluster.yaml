@@ -16,7 +16,9 @@ spec:
   image: {{ include "telemetry.image" . | quote }}
   serviceAccount: {{ include "telemetry.name" . }}-cluster
   nodeSelector:
-    {{- toYaml .Values.nodeSelector | nindent 4 }}
+    {{- toYaml .Values.cluster.nodeSelector | nindent 4 }}
+  tolerations:
+    {{- toYaml .Values.cluster.tolerations | nindent 4 }}
   resources:
     {{- toYaml .Values.cluster.resources | nindent 4 }}
   securityContext:

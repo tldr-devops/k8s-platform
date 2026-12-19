@@ -1,0 +1,71 @@
+# Argo-owned application baseline after the native Helm Argo CD bootstrap.
+# This preset deliberately does not install or manage Argo CD itself.
+enabled: true
+preset: secure-baseline
+catalog:
+  security:
+    enabled: false
+    namespace: argocd
+    source:
+      url: https://git.example.invalid/k8s-platform
+      revision: 89abcdef0123456789abcdef0123456789abcdef
+    values:
+      enabled: true
+      baseline:
+        enabled: true
+      hostUsersDefaulting:
+        enabled: true
+      sandbox:
+        enabled: true
+      global:
+        clusterName: secure-example
+        environment: production
+        platform:
+          security:
+            userNamespaces:
+              enabled: true
+  tenants:
+    enabled: false
+    namespace: argocd
+    source:
+      url: https://git.example.invalid/k8s-platform
+      revision: 89abcdef0123456789abcdef0123456789abcdef
+    values:
+      enabled: true
+      global:
+        clusterName: secure-example
+        environment: production
+        platform:
+          security:
+            userNamespaces:
+              enabled: true
+          network:
+            gateways:
+              private:
+                enabled: true
+              public:
+                enabled: false
+      foundation:
+        tenants:
+          example-workloads:
+            groups: []
+            gatewayPrivate: true
+            gatewayPublic: false
+          example-sandbox:
+            groups: []
+            gatewayPrivate: true
+            gatewayPublic: false
+            sandboxed: true
+        infrastructure:
+          access:
+            podSecurity: restricted
+            gatewayPrivate: true
+            gatewayPublic: false
+          cnpg-system:
+            podSecurity: baseline
+            gatewayPrivate: false
+            gatewayPublic: false
+          networking:
+            podSecurity: baseline
+            gatewayPrivate: false
+            gatewayPublic: false

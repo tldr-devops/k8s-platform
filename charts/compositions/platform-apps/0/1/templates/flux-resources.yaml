@@ -1,17 +1,12 @@
 {{- if .Values.enabled -}}
 {{- range $cluster := .Values.clusters -}}
 {{- if eq $cluster.delivery.controller "flux" -}}
-{{- $apps := default (list) (index $.Values.applications $cluster.name) -}}
-{{- range $recipeName, $recipe := $.Values.catalog -}}
-  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
-  {{- if $recipeEnabled -}}
-    {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values) -}}
-  {{- end -}}
-{{- end -}}
+{{- $apps := include "platformApps.selectedApplications" (dict "root" $ "cluster" $cluster) | fromYamlArray -}}
 {{- range $app := $apps -}}
 {{- $resourceName := printf "%s-%s" $cluster.name $app.release -}}
 {{- $sourceName := printf "%s-source" $resourceName -}}
 {{- $source := $app.source -}}
+{{- $resolved := include "platformApps.resolvedApplication" (dict "root" $ "cluster" $cluster "app" $app) | fromYaml -}}
 {{- if or (eq $source.type "git") (eq $source.type "git-helm") }}
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
@@ -57,7 +52,7 @@ spec:
         name: {{ $sourceName | quote }}
         namespace: {{ $cluster.delivery.namespace | quote }}
   values:
-{{- toYaml $app.values | nindent 4 }}
+{{- toYaml $resolved.values | nindent 4 }}
 {{- end }}
 ---
 {{- else if eq $source.repositoryType "http" }}
@@ -88,7 +83,7 @@ spec:
         name: {{ $sourceName | quote }}
         namespace: {{ $cluster.delivery.namespace | quote }}
   values:
-{{- toYaml $app.values | nindent 4 }}
+{{- toYaml $resolved.values | nindent 4 }}
 ---
 {{- else }}
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -120,7 +115,7 @@ spec:
     name: {{ $sourceName | quote }}
     namespace: {{ $cluster.delivery.namespace | quote }}
   values:
-{{- toYaml $app.values | nindent 4 }}
+{{- toYaml $resolved.values | nindent 4 }}
 ---
 {{- end -}}
 {{- end -}}

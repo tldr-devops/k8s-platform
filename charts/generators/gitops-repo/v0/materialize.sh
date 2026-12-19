@@ -18,10 +18,11 @@ Environment:
   DRY_RUN=1    Show what would be written without writing.
 
 Examples:
-  helm template gitops-repo charts/generators/gitops-repo/v0 \\
-    -f charts/generators/gitops-repo/v0/examples/mixed-argocd-flux/organization.yaml \\
-    -f charts/generators/gitops-repo/v0/examples/mixed-argocd-flux/clusters.yaml \\
-    -f charts/generators/gitops-repo/v0/examples/mixed-argocd-flux/bundles.yaml \\
+  (cd charts/generators/gitops-repo/v0 && \\
+    helm template gitops-repo . \\
+      -f examples/mixed-argocd-flux/organization.yaml \\
+      -f examples/mixed-argocd-flux/clusters.yaml \\
+      -f examples/mixed-argocd-flux/bundles.yaml) \\
     | $SCRIPT_NAME staging/gitops-repo-\$(date +%Y%m%d-%H%M%S)
 
   DRY_RUN=1 helm template ... | $SCRIPT_NAME /tmp/test-tree

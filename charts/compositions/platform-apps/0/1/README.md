@@ -13,10 +13,11 @@ CRDs Git-chart recipe and the OpenTelemetry Collector HTTP Helm-chart recipe.
 It contains no cluster topology or source location. Supply those independently:
 
 ```sh
-helm template platform-apps charts/compositions/platform-apps/0/1 \
-  -f charts/compositions/platform-apps/0/1/presets/minimal.yaml \
-  -f charts/compositions/platform-apps/0/1/examples/single-cluster-argocd/topology.yaml \
-  -f charts/compositions/platform-apps/0/1/examples/single-cluster-argocd/applications.yaml
+(cd charts/compositions/platform-apps/0/1 && \
+  helm template platform-apps . \
+    -f presets/minimal.yaml \
+    -f examples/single-cluster-argocd/topology.yaml \
+    -f examples/single-cluster-argocd/applications.yaml)
 ```
 
 The mixed Argo/Flux example uses the same three-file interface with the two
@@ -25,6 +26,95 @@ controller per cluster. `applications.<cluster-name>` holds optional
 application-specific recipes; the passive catalog defaults and named preset
 remain independent from topology. Set `catalog.<recipe>.enabled: true` to opt
 into a single recipe without selecting the whole `minimal` preset.
+
+## Shared platform defaults and explicit component adapters
+
+The canonical global defaults are packaged in
+`charts/generators/gitops-repo/v0/values.yaml`; its full schema is the
+`definitions.globalContract` entry in that chart's `values.schema.json`.
+`scripts/sync-common.py` projects that source into this resolver and the
+explicitly supported standalone consumers. The chart receives a cluster-level
+`global` object, then resolves `namespaceDefaults.<namespace>`,
+`unitDefaults.<application-name>`, and an opted-in adapter's projected values in
+that order. The existing per-application `values` object is merged last and
+remains the highest-priority chart-specific input. Namespace and unit values are
+the same sparse global object; omitted fields inherit. Non-empty selector maps
+merge by key, while explicit `nodeSelector: {}` clears inherited selectors and
+`tolerations: []` clears inherited tolerations.
+
+Only applications explicitly setting `platformDefaults` receive a projection;
+the supported adapters are `telemetry-agent` and
+`telemetry-agent-standalone`. They enrich telemetry with cluster and environment
+attributes and project the shared selector/tolerations only to the gateway
+Deployment. The operator chart's node DaemonSet and the standalone
+`nodeAgent` retain their Linux selector and `Exists` toleration defaults. Other
+components, including external Helm charts, receive no shared `global` values
+unless those values are explicitly present in their own `values` object.
+
+The passive catalog still has no automatic opt-ins. A custom application can
+request the standalone adapter only for its matching first-party chart path:
+
+```yaml
+applications:
+  demo-cluster:
+  - name: telemetry-gateway
+    namespace: observability
+    release: telemetry-gateway
+    platformDefaults: telemetry-agent-standalone
+    source:
+      type: git-helm
+      url: https://git.example.invalid/k8s-platform
+      revision: 0123456789abcdef0123456789abcdef01234567
+      path: charts/agents/telemetry-agent-standalone/v0
+    values:
+      features:
+        agent: {enabled: true}
+        gateway: {enabled: true}
+```
+
+The schema and renderer reject an adapter attached to another chart path.
+Setting no adapter preserves legacy `values` behavior and does not send arbitrary
+platform defaults to the chart.
+
+### Argo-owned secure baseline
+
+[`presets/secure-baseline.yaml`](presets/secure-baseline.yaml) enables only the
+local `security` and `tenants` catalog recipes. It does not install or manage
+Argo CD, OpenTelemetry, scanners or Authentik. Bootstrap Argo once from its
+existing pinned `catalog.argoCd` chart contract using
+[`examples/argo-native-bootstrap-values.yaml`](examples/argo-native-bootstrap-values.yaml)
+and the native-Helm owner; do not enable the `catalog.argoCd` recipe under Argo.
+The bootstrap Namespace fixture is
+[`argocd-namespace.yaml`](../../../../generators/gitops-repo/v0/examples/single-cluster-argocd/bootstrap/argocd-namespace.yaml).
+The operator bootstrap sequence is intentionally separate from GitOps and is
+not run by this repository:
+
+```sh
+kubectl apply -f charts/generators/gitops-repo/v0/examples/single-cluster-argocd/bootstrap/argocd-namespace.yaml
+helm repo add argo https://argoproj.github.io/argo-helm
+(cd charts/compositions/platform-apps/0/1 && \
+  helm upgrade --install argocd argo/argo-cd --version 10.18.2 --namespace argocd \
+    --values examples/argo-native-bootstrap-values.yaml)
+```
+
+The namespace must exist before Helm; no `--create-namespace` is used. The
+native Helm release owns Argo CD, while the subsequent Argo Application owns
+`platform-apps` and its child catalog releases. The secure preset never emits a
+second Argo CD release.
+The secure GitOps example is Argo-only and stages the local security, tenant,
+access, delivery, PostgreSQL and networking releases through pinned Git-Helm
+recipes. They remain independent releases with no readiness edges. The existing
+`minimal-authentik-database-controllers.yaml` and `minimal-authentik.yaml` values
+are reused for the CNPG/Barman and Authentik stages. Wait for controller CRDs,
+the PostgreSQL Cluster/ObjectStore/Secrets, Access Blueprint, Gateway APIs and
+Cilium controller before each dependent stage. No monitoring or scanner is
+selected. See [`docs/lifecycle.md`](../../../../../docs/lifecycle.md) and
+[`docs/authentication.md`](../../../../../docs/authentication.md).
+The networking stage provisions both Cilium Gateways with no Tailscale class,
+hostname annotation or VPN recipe. Both built-in Authentik/Argo routes remain
+private; the public Gateway has no built-in route or DNS record. Both gateway
+source ranges are synthetic TEST-NET placeholders; future workloads require
+explicit public exposure, a reviewed range and tenant gateway permission.
 
 ### Optional minimal VPA overlay
 
@@ -45,9 +135,10 @@ automatically. Apply it explicitly alongside a topology file, with or without
 the `minimal` preset:
 
 ```sh
-helm template platform-apps charts/compositions/platform-apps/0/1 \
-  -f charts/compositions/platform-apps/0/1/presets/minimal-vpa-recommender.yaml \
-  -f charts/compositions/platform-apps/0/1/examples/single-cluster-argocd/topology.yaml
+(cd charts/compositions/platform-apps/0/1 && \
+  helm template platform-apps . \
+    -f presets/minimal-vpa-recommender.yaml \
+    -f examples/single-cluster-argocd/topology.yaml)
 ```
 
 Generic defaults stay passive: `catalog.vpa.enabled: false` and
@@ -73,6 +164,23 @@ deployments are ready, then enable the Authentik application using
 [`presets/minimal-authentik.yaml`](presets/minimal-authentik.yaml) only after
 the Cluster and its credential/CA Secrets are ready. This composition emits no
 readiness dependency between sources; stage and verify each release explicitly.
+
+## Local first-party chart recipes
+
+The default catalog includes disabled Git-Helm recipes for `security`,
+`tenants`, `access`, `delivery`, `postgresql` and `networking`. Each recipe points
+to one existing chart path and renders as its own Argo Application or Flux
+HelmRelease; none is a dependency or subchart of `platform-apps`. Their source
+URL and immutable repository commit are empty in passive defaults. The
+`secure-baseline` preset supplies `.invalid`/synthetic pins for rendering only;
+replace them with an approved repository and immutable commit. These recipes are
+used by the staged `gitops-repo` secure example, which waits for controllers,
+CRDs, database Secrets and Gateway APIs between overlays. Do not select all
+stages at once: this chart has no readiness or `dependsOn` automation.
+Flux HelmReleases explicitly set `install.createNamespace:false`: the owning
+`tenants` release must create target namespaces before child releases are
+reconciled, while the initial platform-apps release targets the pre-existing
+Flux controller namespace.
 
 ## Source pin contract
 
@@ -107,8 +215,9 @@ available or use a digest-capable source for stronger artifact identity.
 ## Built-in public HTTP Helm recipes
 
 These source-only recipes are all disabled by default and remain opt-in outside
-the `minimal` preset. Their `values` objects preserve the source-chart alias
-values from the existing capability dependencies; empty aliases remain `{}`.
+the `minimal` and `secure-baseline` presets. Their `values` objects preserve the
+source-chart alias values from the existing capability dependencies; empty
+aliases remain `{}`.
 The catalog does not copy capability-only templates, policies, custom resources,
 or the lifecycle of associated local instances. Those capability charts remain
 available and are not removed by this catalog. In particular, operator and
@@ -198,9 +307,10 @@ the ClickStack source remains in its capability chart until a null-preserving
 contract is designed and verified.
 
 OCI-only dependencies such as cert-manager and Envoy Gateway are not HTTP
-recipes. Local dependency charts (including Kafka, PostgreSQL, RabbitMQ,
-RabbitMQ Operator, Cloudflared, and the telemetry agent) remain in their current
-roots. The existing OpenTelemetry Collector HTTP recipe is also unchanged: its
+recipes. Other local dependency charts (including Kafka, RabbitMQ, RabbitMQ
+Operator, Cloudflared, and the telemetry agent) remain in their current roots.
+The PostgreSQL instance remains a separate local chart release through its
+disabled Git-Helm recipe, not an operator subchart. The existing OpenTelemetry Collector HTTP recipe is also unchanged: its
 source URL and version are still user-supplied, so it is not counted as a
 verified pinned source.
 
@@ -219,4 +329,4 @@ Helm validates chart values and rendering, not controller versions, CRDs,
 RBAC, repository access, or reconciliation. Verify those independently before
 adoption. The isolated render test is `bash tests/ci-platform-apps.sh`; it
 renders this chart only. The optional GitOps repository structure generator is
-documented in [`gitops-repo`](../../../generators/gitops-repo/v0/README.md).
+documented in [`gitops-repo`](../../../../generators/gitops-repo/v0/README.md).

@@ -1,0 +1,14 @@
+# Opt-in admission baseline for workload namespaces. This must be applied on
+# Kubernetes >=1.36.0 with verified runtime, kernel and storage support.
+enabled: true
+baseline:
+  enabled: true
+hostUsersDefaulting:
+  enabled: true
+sandbox:
+  enabled: true
+global:
+  platform:
+    security:
+      userNamespaces:
+        enabled: true

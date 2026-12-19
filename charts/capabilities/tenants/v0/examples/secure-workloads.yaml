@@ -1,0 +1,19 @@
+# Opt-in tenant namespaces with required user namespaces and existing native
+# tenant guardrails. Apply the matching security chart overlay first.
+enabled: true
+global:
+  platform:
+    security:
+      userNamespaces:
+        enabled: true
+foundation:
+  tenants:
+    example-workloads:
+      groups: []
+      gatewayPrivate: true
+      gatewayPublic: false
+    example-sandbox:
+      groups: []
+      gatewayPrivate: true
+      gatewayPublic: false
+      sandboxed: true

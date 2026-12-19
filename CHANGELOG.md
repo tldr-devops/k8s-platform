@@ -73,3 +73,7 @@
 ## platform-apps 0.1.2
 
 - Rehome chart-owned examples and adoption guidance
+
+## platform-apps 0.1.3
+
+- Add disabled local git-helm catalog recipes for security, tenants, access, delivery, postgresql and networking; add global namespaceDefaults and unitDefaults

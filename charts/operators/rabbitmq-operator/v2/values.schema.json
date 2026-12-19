@@ -6,29 +6,7 @@
     "global": {
       "type": "object",
       "additionalProperties": true,
-      "properties": {
-        "clusterName": {
-          "type": "string"
-        },
-        "environment": {
-          "type": "string"
-        },
-        "domain": {
-          "type": "string"
-        },
-        "storageClass": {
-          "type": "string"
-        },
-        "gatewayName": {
-          "type": "string"
-        },
-        "gatewayNamespace": {
-          "type": "string"
-        },
-        "issuerName": {
-          "type": "string"
-        }
-      }
+      "properties": {}
     },
     "resources": {
       "type": "object"

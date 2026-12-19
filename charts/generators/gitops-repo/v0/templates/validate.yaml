@@ -35,9 +35,15 @@
   {{- if not (hasKey $clusterNames $clusterName) -}}
     {{- fail (printf "bundles key %q must match a clusters[].name" $clusterName) -}}
   {{- end -}}
-  {{- if $bundle.enabled -}}
-    {{- $cluster := index $clusterByName $clusterName -}}
-    {{- $source := $bundle.source -}}
+    {{- if $bundle.enabled -}}
+      {{- $cluster := index $clusterByName $clusterName -}}
+      {{- $source := $bundle.source -}}
+      {{- if and (eq $cluster.delivery.controller "argo") (or (not $.Values.repository.url) (not $.Values.repository.branch)) -}}
+        {{- fail (printf "bundles.%s Argo delivery requires repository.url and repository.branch so generated defaults track committed changes" $clusterName) -}}
+      {{- end -}}
+      {{- if and (eq $cluster.delivery.controller "argo") (regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" $.Values.repository.url) -}}
+        {{- fail "repository.url must not embed credentials; configure controller-managed source access" -}}
+      {{- end -}}
     {{- if eq $source.type "git-helm" -}}
       {{- if or (not $source.url) (not $source.path) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" $source.revision)) -}}
         {{- fail (printf "bundles.%s Git chart source requires url, path, and a 40- or 64-character lowercase commit SHA revision" $clusterName) -}}
@@ -85,8 +91,8 @@
   {{- if not $hasArgoCluster -}}
     {{- fail "catalog.argoBootstrap requires at least one Argo cluster" -}}
   {{- end -}}
-  {{- if or (not .Values.repository.url) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" .Values.repository.revision)) -}}
-    {{- fail "catalog.argoBootstrap requires repository.url and a 40- or 64-character lowercase repository.revision commit SHA" -}}
+  {{- if or (not .Values.repository.url) (and (not .Values.repository.branch) (not (regexMatch "^([0-9a-f]{40}|[0-9a-f]{64})$" .Values.repository.revision))) -}}
+    {{- fail "catalog.argoBootstrap requires repository.url and either a tracking repository.branch or a 40- or 64-character lowercase repository.revision commit SHA" -}}
   {{- end -}}
   {{- if regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@" .Values.repository.url -}}
     {{- fail "repository.url must not embed credentials; configure controller-managed source access" -}}

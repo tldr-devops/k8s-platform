@@ -19,13 +19,15 @@ Versions and SHA-256 hashes are recorded in `sources/*/source.json` for integrit
 
 ```bash
 # Install Gateway API CRDs only (default)
-helm upgrade --install gateway-crds charts/crds/gateway-crds/v1 \
-  --namespace gateway-system --create-namespace
+(cd charts/crds/gateway-crds/v1 && \
+  helm upgrade --install gateway-crds . \
+    --namespace gateway-system --create-namespace)
 
 # Install both Gateway API and Envoy Gateway CRDs
-helm upgrade --install gateway-crds charts/crds/gateway-crds/v1 \
-  --namespace gateway-system --create-namespace \
-  --set envoyGateway.enabled=true
+(cd charts/crds/gateway-crds/v1 && \
+  helm upgrade --install gateway-crds . \
+    --namespace gateway-system --create-namespace \
+    --set envoyGateway.enabled=true)
 ```
 
 ## Configuration
@@ -45,7 +47,7 @@ helm upgrade --install gateway-crds charts/crds/gateway-crds/v1 \
 ## Upgrading CRDs
 
 1. Run `scripts/update-gateway-crds.py` to fetch new versions and update this chart's `files/` and `sources/` with verified hashes.
-2. Run `helm upgrade gateway-crds charts/crds/gateway-crds/v1` (no values changes needed).
+2. Run `helm upgrade gateway-crds .` from this chart directory (no values changes needed).
 3. Wait for CRD `Established` condition before upgrading controllers.
 
 ```bash
@@ -62,10 +64,10 @@ Uninstalling this chart **does not remove CRDs** due to the `keep` resource poli
 
 ```bash
 # Render Gateway API CRDs only
-helm template gateway-crds charts/crds/gateway-crds/v1 --include-crds
+(cd charts/crds/gateway-crds/v1 && helm template gateway-crds . --include-crds)
 
 # Render both Gateway API and Envoy Gateway CRDs
-helm template gateway-crds charts/crds/gateway-crds/v1 --include-crds --set envoyGateway.enabled=true
+(cd charts/crds/gateway-crds/v1 && helm template gateway-crds . --include-crds --set envoyGateway.enabled=true)
 ```
 
 ## Verification

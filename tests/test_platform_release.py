@@ -76,6 +76,74 @@ class PlatformReleaseTests(unittest.TestCase):
         ):
             return release.bootstrap_baseline('base')
 
+    def replay_prepared_initial_history(self, *, terminal_preparation=False, target_patch=2,
+                                        stale_note=False, drop_line=False, historical_rewrite=False):
+        line = (0, 1)
+        initial = '## platform-apps 0.1.0\n\n- Initial release\n'
+        first_patch = initial + '\n## platform-apps 0.1.1\n\n- Patch release\n'
+        final_history = first_patch + f'\n## platform-apps 0.1.{target_patch}\n\n- Prepared release\n'
+        history = {'c1': initial, 'c2': first_patch, 'prep': first_patch}
+        if historical_rewrite:
+            history['prep'] = first_patch.replace('Patch release', 'Rewritten release')
+        snapshots = {
+            'c1': ({line: (0, 1, 0)}, {line: {
+                'Chart.yaml': b'name: platform-apps\nversion: 0.1.0\n',
+                'values.yaml': b'initial-source',
+            }}),
+            'c2': ({line: (0, 1, 1)}, {line: {
+                'Chart.yaml': b'name: platform-apps\nversion: 0.1.1\n',
+                'values.yaml': b'released-0.1.1-source',
+            }}),
+            'prep': ({line: (0, 1, 1)}, {line: {
+                'Chart.yaml': b'name: platform-apps\nversion: 0.1.1\n',
+                'values.yaml': b'prepared-0.1.2-source',
+            }}),
+        }
+        released_by_commit = {
+            'c1': {(0, 1, 0)},
+            'c2': {(0, 1, 0), (0, 1, 1)},
+            'prep': {(0, 1, 0), (0, 1, 1)},
+        }
+        parents = {'c1': 'c1 base', 'c2': 'c2 c1', 'prep': 'prep c2'}
+        head = 'prep'
+        if not terminal_preparation:
+            head = 'c3'
+            parents['c3'] = 'c3 prep'
+            if drop_line:
+                snapshots['c3'] = ({}, {})
+                history['c3'] = first_patch
+                released_by_commit['c3'] = {(0, 1, 0), (0, 1, 1)}
+            else:
+                version = (0, 1, target_patch)
+                snapshots['c3'] = ({line: version}, {line: {
+                    'Chart.yaml': f'name: platform-apps\nversion: {release.text(version)}\n'.encode(),
+                    'values.yaml': b'prepared-0.1.2-source',
+                }})
+                history['c3'] = final_history
+                released_by_commit['c3'] = {(0, 1, 0), (0, 1, 1), version}
+
+        def fake_git(*args):
+            if args[0] == 'rev-list':
+                return {'HEAD': parents[head], **parents}.get(args[-1], args[-1]).encode()
+            if args[0] == 'diff':
+                return b''
+            if args[0] == 'ls-tree':
+                commit = args[2]
+                version = tuple(map(int, Path(args[-1]).stem.split('.')))
+                return b'100644 blob note' if version in released_by_commit[commit] else b''
+            commit, path = args[1].split(':', 1)
+            if path == 'CHANGELOG.md':
+                return history[commit].encode()
+            version = tuple(map(int, Path(path).stem.split('.')))
+            if stale_note and commit == 'c3' and version == (0, 1, 2):
+                return b'# platform-apps 0.1.2\n\n- Stale note\n'
+            return release.release_notes(history[commit], version).encode()
+
+        with patch.object(release, 'git', side_effect=fake_git), patch.object(
+            release, 'snapshot', side_effect=snapshots.__getitem__
+        ):
+            return release.bootstrap_baseline('base')
+
     def test_initial_history_replays_before_current_candidate(self):
         for parents in ('c2 c1', 'merge base c2'):
             with self.subTest(parents=parents):
@@ -85,6 +153,34 @@ class PlatformReleaseTests(unittest.TestCase):
                 release.check_transition(versions, {(0, 1): (0, 1, 2)}, {(0, 1)})
                 with self.assertRaisesRegex(ValueError, '0.1.2'):
                     release.check_transition(versions, {(0, 1): (0, 1, 3)}, {(0, 1)})
+
+    def test_initial_history_allows_same_version_preparation_before_matching_release(self):
+        versions, baseline, _, released = self.replay_prepared_initial_history()
+        self.assertEqual(versions, {(0, 1): (0, 1, 2)})
+        self.assertEqual(baseline[(0, 1)]['values.yaml'], b'prepared-0.1.2-source')
+        self.assertEqual(released, {(0, 1, 0), (0, 1, 1), (0, 1, 2)})
+        release.check_transition(versions, {(0, 1): (0, 1, 3)}, {(0, 1)})
+        with self.assertRaisesRegex(ValueError, '0.1.3'):
+            release.check_transition(versions, {(0, 1): (0, 1, 4)}, {(0, 1)})
+
+    def test_terminal_same_version_preparation_remains_pending_for_candidate_check(self):
+        versions, baseline, _, _ = self.replay_prepared_initial_history(terminal_preparation=True)
+        self.assertEqual(versions, {(0, 1): (0, 1, 1)})
+        self.assertEqual(baseline[(0, 1)]['values.yaml'], b'released-0.1.1-source')
+        with self.assertRaisesRegex(ValueError, 'must have version 0.1.2'):
+            release.check_transition(versions, versions, {(0, 1)})
+        release.check_transition(versions, {(0, 1): (0, 1, 2)}, {(0, 1)})
+
+    def test_prepared_initial_history_rejects_skips_stale_notes_and_dropped_lines(self):
+        cases = (
+            ({'target_patch': 3}, 'must have version 0.1.2'),
+            ({'stale_note': True}, 'missing or stale committed release note'),
+            ({'drop_line': True}, 'Supported source lines cannot be removed'),
+            ({'historical_rewrite': True}, 'Cannot rewrite release history'),
+        )
+        for options, message in cases:
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                self.replay_prepared_initial_history(**options)
 
     def test_initial_history_rejects_unverified_transitions(self):
         for options, message in (

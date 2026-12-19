@@ -89,6 +89,37 @@ class Providers(unittest.TestCase):
         self.assertIn('chart_path=$(python3 scripts/chart_paths.py "$SERVICE")', instance["run"])
         self.assertIn('python "tests/ci-$SERVICE.py"', instance["run"])
 
+    def test_postgresql_runtime_bootstraps_verified_catalog_cnpg_operator(self):
+        workflow = yaml.load(
+            (R / ".github/workflows/ci.yaml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        steps = workflow["jobs"]["kubernetes"]["steps"]
+        install = next(step for step in steps if step.get("name") == "Install pinned CloudNativePG operator only")
+        script = install["run"]
+        values = read(C / "compositions/platform-apps/0/1/values.yaml")
+        recipe = values["catalog"]["cloudnativePg"]
+        source = recipe["source"]
+        self.assertFalse(recipe["enabled"])
+        self.assertEqual((source["chart"], source["url"], source["version"]), (
+            "cloudnative-pg", "https://cloudnative-pg.github.io/charts", "0.29.2",
+        ))
+        self.assertIn('"catalog"]["cloudnativePg"]', script)
+        self.assertIn("ci/approved-chart-sources.json", script)
+        self.assertIn('helm pull --repo "$CNPG_REPOSITORY"', script)
+        self.assertIn('--version "$CNPG_VERSION"', script)
+        self.assertIn('sha256sum --check', script)
+        install_command = 'helm upgrade --install cnpg "$cnpg_package"'
+        self.assertLess(script.index("helm pull"), script.index("sha256sum --check"))
+        self.assertLess(script.index("sha256sum --check"), script.index(install_command))
+        self.assertIn('--kube-context "$CI_CONTEXT"', script)
+        self.assertIn('--kubeconfig "$KUBECONFIG"', script)
+        target_setup = next(step for step in steps if step.get("name") == "Allocate the job-owned kubeconfig and cluster marker")
+        self.assertIn('CI_CONTEXT=kind-platform-ci', target_setup["run"])
+        self.assertNotIn('chart_paths.py databases', script)
+        digest = install["env"]["CLOUDNATIVE_PG_ARCHIVE_SHA256"]
+        self.assertEqual(digest, "9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655964")
+
     def test_new_providers_are_opt_in(self):
         chart = resolve_chart("secrets", PATHS)
         values = read(chart / "values.yaml")
@@ -96,8 +127,7 @@ class Providers(unittest.TestCase):
         self.assertNotIn("sealedSecrets", values)
         self.assertNotIn("dependencies", read(chart / "Chart.yaml"))
         self.assertFalse((chart / "Chart.lock").exists())
-        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.2")
-        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.2")
+        self.assertEqual(read(chart / "Chart.yaml")["version"], "0.1.3")
 
         schema = Draft7Validator(json.loads((chart / "values.schema.json").read_text()))
         for removed_values in (
@@ -188,7 +218,7 @@ class Providers(unittest.TestCase):
         delivery_root = resolve_chart("delivery", PATHS)
         delivery_chart = read(delivery_root / "Chart.yaml")
         delivery_values = read(delivery_root / "values.yaml")
-        self.assertEqual(delivery_chart["version"], "3.0.2")
+        self.assertEqual(delivery_chart["version"], "3.0.3")
         self.assertNotIn("appVersion", delivery_chart)
         self.assertNotIn("dependencies", delivery_chart)
         self.assertFalse((delivery_root / "Chart.lock").exists())

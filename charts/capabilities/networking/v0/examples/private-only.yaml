@@ -1,0 +1,14 @@
+# Explicit private-only routing overlay. Apply only after the selected Cilium
+# Gateway CRDs/controller and Gateway API CRDs are ready.
+enabled: true
+global:
+  platform:
+    network:
+      gateways:
+        private:
+          enabled: true
+        public:
+          enabled: false
+routing:
+  enabled: true
+  publicEnabled: false

@@ -1,16 +1,11 @@
 {{- if .Values.enabled -}}
 {{- range $cluster := .Values.clusters -}}
 {{- if eq $cluster.delivery.controller "argo" -}}
-{{- $apps := default (list) (index $.Values.applications $cluster.name) -}}
-{{- range $recipeName, $recipe := $.Values.catalog -}}
-  {{- $recipeEnabled := or $recipe.enabled (and (eq $.Values.preset "minimal") (or (eq $recipeName "gatewayCrdsGit") (eq $recipeName "otelCollectorHelmDaemonSet"))) -}}
-  {{- if $recipeEnabled -}}
-    {{- $apps = append $apps (dict "name" $recipe.name "namespace" $recipe.namespace "release" $recipe.release "source" $recipe.source "values" $recipe.values) -}}
-  {{- end -}}
-{{- end -}}
+{{- $apps := include "platformApps.selectedApplications" (dict "root" $ "cluster" $cluster) | fromYamlArray -}}
 {{- range $app := $apps -}}
 {{- $resourceName := printf "%s-%s" $cluster.name $app.release -}}
 {{- $source := $app.source -}}
+{{- $resolved := include "platformApps.resolvedApplication" (dict "root" $ "cluster" $cluster "app" $app) | fromYaml -}}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -27,7 +22,7 @@ spec:
     helm:
       releaseName: {{ $app.release | quote }}
       values: |-
-{{- toYaml $app.values | nindent 8 }}
+{{- toYaml $resolved.values | nindent 8 }}
 {{- end }}
 {{- else }}
     chart: {{ $source.chart | quote }}
@@ -35,7 +30,7 @@ spec:
     helm:
       releaseName: {{ $app.release | quote }}
       values: |-
-{{- toYaml $app.values | nindent 8 }}
+{{- toYaml $resolved.values | nindent 8 }}
 {{- end }}
   destination:
     server: {{ $cluster.server | quote }}

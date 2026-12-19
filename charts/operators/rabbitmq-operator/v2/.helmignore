@@ -8,3 +8,4 @@ tests/
 *.decrypted.yaml
 *.kubeconfig
 .env
+tmpcharts-*/

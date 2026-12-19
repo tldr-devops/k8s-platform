@@ -16,13 +16,20 @@
       "type": "string",
       "enum": [
         "",
-        "minimal"
+        "minimal",
+        "secure-baseline"
       ]
     },
     "catalog": {
       "type": "object",
       "required": [
         "gatewayCrdsGit",
+        "security",
+        "tenants",
+        "access",
+        "delivery",
+        "postgresql",
+        "networking",
         "otelCollectorHelmDaemonSet",
         "argoCd",
         "argoRollouts",
@@ -57,6 +64,24 @@
         "vpa"
       ],
       "properties": {
+        "security": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
+        "tenants": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
+        "access": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
+        "delivery": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
+        "postgresql": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
+        "networking": {
+          "$ref": "#/definitions/catalogGitRecipe"
+        },
         "gatewayCrdsGit": {
           "type": "object",
           "required": [
@@ -366,6 +391,334 @@
       }
     },
     "global": {
+      "$ref": "#/definitions/globalContract"
+    },
+    "namespaceDefaults": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+        "maxLength": 63
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/globalContract"
+      }
+    },
+    "unitDefaults": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+        "maxLength": 63
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/globalContract"
+      }
+    }
+  },
+  "definitions": {
+    "catalogGitRecipe": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "name",
+        "namespace",
+        "release",
+        "source",
+        "values"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "platformDefaults": {
+          "$ref": "#/definitions/platformDefaults"
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "type",
+            "url",
+            "revision",
+            "path"
+          ],
+          "properties": {
+            "type": {
+              "const": "git-helm"
+            },
+            "url": {
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "catalogHttpRecipe": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "name",
+        "namespace",
+        "release",
+        "source",
+        "values"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "platformDefaults": {
+          "$ref": "#/definitions/platformDefaults"
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "type",
+            "repositoryType",
+            "url",
+            "chart",
+            "version"
+          ],
+          "properties": {
+            "type": {
+              "const": "helm"
+            },
+            "repositoryType": {
+              "const": "http"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "chart": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "$ref": "#/definitions/semver"
+            }
+          },
+          "additionalProperties": false
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$"
+    },
+    "platformDefaults": {
+      "type": "string",
+      "enum": [
+        "telemetry-agent",
+        "telemetry-agent-standalone",
+        "applications"
+      ]
+    },
+    "application": {
+      "type": "object",
+      "required": [
+        "name",
+        "namespace",
+        "release",
+        "source",
+        "values"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 53
+        },
+        "platformDefaults": {
+          "$ref": "#/definitions/platformDefaults"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "url",
+                "revision",
+                "path"
+              ],
+              "properties": {
+                "type": {
+                  "const": "git"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "revision": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "url",
+                "revision",
+                "path"
+              ],
+              "properties": {
+                "type": {
+                  "const": "git-helm"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "revision": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "repositoryType",
+                "url",
+                "chart",
+                "version"
+              ],
+              "properties": {
+                "type": {
+                  "const": "helm"
+                },
+                "repositoryType": {
+                  "const": "http"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "chart": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "repositoryType",
+                "url",
+                "digest"
+              ],
+              "properties": {
+                "type": {
+                  "const": "helm"
+                },
+                "repositoryType": {
+                  "const": "oci"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "globalContract": {
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -1149,225 +1502,6 @@
           }
         }
       }
-    }
-  },
-  "definitions": {
-    "catalogHttpRecipe": {
-      "type": "object",
-      "required": [
-        "enabled",
-        "name",
-        "namespace",
-        "release",
-        "source",
-        "values"
-      ],
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 53
-        },
-        "namespace": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 63
-        },
-        "release": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 53
-        },
-        "source": {
-          "type": "object",
-          "required": [
-            "type",
-            "repositoryType",
-            "url",
-            "chart",
-            "version"
-          ],
-          "properties": {
-            "type": {
-              "const": "helm"
-            },
-            "repositoryType": {
-              "const": "http"
-            },
-            "url": {
-              "type": "string",
-              "minLength": 1
-            },
-            "chart": {
-              "type": "string",
-              "minLength": 1
-            },
-            "version": {
-              "$ref": "#/definitions/semver"
-            }
-          },
-          "additionalProperties": false
-        },
-        "values": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      },
-      "additionalProperties": false
-    },
-    "semver": {
-      "type": "string",
-      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$"
-    },
-    "application": {
-      "type": "object",
-      "required": [
-        "name",
-        "namespace",
-        "release",
-        "source",
-        "values"
-      ],
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 53
-        },
-        "namespace": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 63
-        },
-        "release": {
-          "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-          "maxLength": 53
-        },
-        "source": {
-          "oneOf": [
-            {
-              "type": "object",
-              "required": [
-                "type",
-                "url",
-                "revision",
-                "path"
-              ],
-              "properties": {
-                "type": {
-                  "const": "git"
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "revision": {
-                  "type": "string",
-                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
-                },
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "required": [
-                "type",
-                "url",
-                "revision",
-                "path"
-              ],
-              "properties": {
-                "type": {
-                  "const": "git-helm"
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "revision": {
-                  "type": "string",
-                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
-                },
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "required": [
-                "type",
-                "repositoryType",
-                "url",
-                "chart",
-                "version"
-              ],
-              "properties": {
-                "type": {
-                  "const": "helm"
-                },
-                "repositoryType": {
-                  "const": "http"
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "chart": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "version": {
-                  "type": "string",
-                  "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+([0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*))?$"
-                }
-              },
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "required": [
-                "type",
-                "repositoryType",
-                "url",
-                "digest"
-              ],
-              "properties": {
-                "type": {
-                  "const": "helm"
-                },
-                "repositoryType": {
-                  "const": "oci"
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "digest": {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$"
-                }
-              },
-              "additionalProperties": false
-            }
-          ]
-        },
-        "values": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      },
-      "additionalProperties": false
     }
   },
   "additionalProperties": false

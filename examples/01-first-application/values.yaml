@@ -1,0 +1,36 @@
+deployments:
+  web:
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: web
+      template:
+        metadata:
+          labels:
+            app: web
+        spec:
+          containers:
+            - name: web
+              image: example.invalid/http-app:replace-me
+              ports:
+                - name: http
+                  containerPort: 8080
+              readinessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 2
+                periodSeconds: 5
+              livenessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+    service:
+      enabled: true
+      ports:
+        - name: http
+          port: 80
+          targetPort: http
