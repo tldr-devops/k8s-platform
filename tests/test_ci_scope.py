@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import yaml
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("ci_scope", ROOT / "scripts/ci-scope.py")
 ci_scope = importlib.util.module_from_spec(SPEC)
@@ -17,6 +19,12 @@ CHART_TEST_SPEC.loader.exec_module(ci_chart_tests)
 
 
 class ChangedChartScope(unittest.TestCase):
+    def test_broker_workflow_matrix_uses_validated_scope_membership(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yaml").read_text())
+        matrix = workflow["jobs"]["brokers"]["strategy"]["matrix"]
+        self.assertEqual(matrix, "${{ fromJSON(needs.scope.outputs.broker_matrix) }}")
+        self.assertNotIn("include", matrix)
+
     def test_docs_only_scope_is_empty_noop(self):
         roots = ci_scope.root_index()
         self.assertEqual(ci_scope.matching_roots(["docs/operations.md", "README.md"], roots), set())
@@ -271,6 +279,26 @@ class ChangedChartScope(unittest.TestCase):
             scope, ci_scope.scope_output_values(scope), statuses, "push", head, head,
         ))
 
+    def test_gate_accepts_producer_outputs_after_sorted_artifact_round_trip(self):
+        head = self._head()
+        produced_scope = ci_scope.detect_scope(head, head, "push")
+        artifact_payload = json.dumps(produced_scope, sort_keys=True, indent=2) + "\n"
+        replayed_scope = json.loads(artifact_payload)
+        outputs = ci_scope.scope_output_values(produced_scope)
+        statuses = {
+            "scope": "success",
+            "chart-checks": "skipped",
+            "infrastructure-checks": "skipped",
+            "kubernetes": "skipped",
+            "brokers": "skipped",
+            "platform-release": "skipped",
+            "gitops-generator": "skipped",
+            "observability": "skipped",
+        }
+        self.assertTrue(ci_scope.validate_gate(
+            replayed_scope, outputs, statuses, "push", head, head,
+        ))
+
     def test_gate_rejects_non_boolean_scope_before_skips(self):
         head = self._head()
         scope = ci_scope.detect_scope(head, head, "push")
@@ -306,8 +334,18 @@ class ChangedChartScope(unittest.TestCase):
         scope = ci_scope.detect_scope(head, head, "push")
         outputs = ci_scope.scope_output_values(scope)
         outputs["kubernetes_matrix"] = '{"include":[]}'
-        with self.assertRaisesRegex(ValueError, "matrix membership"):
+        with self.assertRaisesRegex(ValueError, r"mismatched fields: kubernetes_matrix"):
             ci_scope.validate_gate(scope, outputs, {}, "push", head, head)
+
+    def test_gate_mismatch_diagnostic_names_fields_without_echoing_values(self):
+        head = self._head()
+        scope = ci_scope.detect_scope(head, head, "push")
+        outputs = ci_scope.scope_output_values(scope)
+        outputs["head_sha"] = "sensitive-untrusted-value"
+        with self.assertRaises(ValueError) as raised:
+            ci_scope.validate_gate(scope, outputs, {}, "push", head, head)
+        self.assertIn("mismatched fields: head_sha", str(raised.exception))
+        self.assertNotIn("sensitive-untrusted-value", str(raised.exception))
 
     def test_gate_rejects_unknown_broker_or_publish_matrix_members(self):
         head = self._head()

@@ -416,15 +416,15 @@ def scope_output_values(scope):
         "head_sha": scope["head_sha"],
         "full": str(scope["full"]).lower(),
         "infrastructure": str(scope["infrastructure"]).lower(),
-        "chart_targets": json.dumps(scope["chart_targets"], separators=(",", ":")),
-        "build_targets": json.dumps(scope["build_targets"], separators=(",", ":")),
-        "publish_targets": json.dumps(scope["publish_targets"], separators=(",", ":")),
-        "publish_matrix": json.dumps({"include": publish_entries}, separators=(",", ":")),
-        "platform_lines": json.dumps(sorted(platform_paths), separators=(",", ":")),
-        "runtime": json.dumps(scope["runtime"], separators=(",", ":")),
+        "chart_targets": json.dumps(scope["chart_targets"], separators=(",", ":"), sort_keys=True),
+        "build_targets": json.dumps(scope["build_targets"], separators=(",", ":"), sort_keys=True),
+        "publish_targets": json.dumps(scope["publish_targets"], separators=(",", ":"), sort_keys=True),
+        "publish_matrix": json.dumps({"include": publish_entries}, separators=(",", ":"), sort_keys=True),
+        "platform_lines": json.dumps(sorted(platform_paths), separators=(",", ":"), sort_keys=True),
+        "runtime": json.dumps(scope["runtime"], separators=(",", ":"), sort_keys=True),
         "run_brokers": str(bool(scope["runtime"]["brokers"])).lower(),
-        "kubernetes_matrix": json.dumps(kubernetes_matrix, separators=(",", ":")),
-        "broker_matrix": json.dumps({"include": broker_entries}, separators=(",", ":")),
+        "kubernetes_matrix": json.dumps(kubernetes_matrix, separators=(",", ":"), sort_keys=True),
+        "broker_matrix": json.dumps({"include": broker_entries}, separators=(",", ":"), sort_keys=True),
     }
 
 
@@ -452,8 +452,16 @@ def validate_gate(scope, outputs, statuses, expected_event, expected_base, expec
         raise ValueError("Scope workflow outputs have an invalid shape")
     if any(type(value) is not str for value in outputs.values()):
         raise ValueError("Scope workflow outputs must be strings")
-    if outputs != scope_output_values(scope):
-        raise ValueError("Scope outputs or matrix membership differ from validated scope evidence")
+    expected_outputs = scope_output_values(scope)
+    mismatched_fields = sorted(
+        key for key in expected_outputs
+        if outputs.get(key) != expected_outputs[key]
+    )
+    if mismatched_fields:
+        raise ValueError(
+            "Scope outputs or matrix membership differ from validated scope evidence; "
+            f"mismatched fields: {', '.join(mismatched_fields)}"
+        )
 
     expected_jobs = {
         "scope": "success",
